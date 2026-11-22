@@ -1,0 +1,10 @@
+build/
+install/
+log/
+__pycache__/
+*.pyc
+*.pt
+*.bag
+*.db3
+rosbags/
+.vscode/
