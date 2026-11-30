@@ -17,13 +17,13 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='Tu Nombre',
-    maintainer_email='tu@correo.ua.es',
+    maintainer='Marcos',
+    maintainer_email='msl102@alu.ua.es',
     description='Navegacion guiada por lenguaje natural y evitacion de peatones',
     license='Apache-2.0',
     entry_points={
         'console_scripts': [
-            # se anadiran al crear cada nodo
+            'go_to = robotica_inteligente.go_to_node:main',
         ],
     },
 )

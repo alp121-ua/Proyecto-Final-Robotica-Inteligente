@@ -1,0 +1,5 @@
+frame_id: map
+locations:
+  inicio:             {x: 0.0,   y: 0.0,    yaw: 0.0}
+  pasillo_central:    {x: 1.75,  y: -19.75, yaw: -1.57}
+  pasillo_izquierdo:  {x: -1.36, y: 13.48,  yaw: 1.57}
