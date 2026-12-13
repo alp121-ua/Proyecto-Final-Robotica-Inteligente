@@ -1,0 +1,30 @@
+% Introducción
+\section{Introducción}
+\label{sec:introduccion}
+
+Los robots móviles de los almacenes comparten cada vez más espacio con las personas que trabajan en ellos. Un operario que cruza un pasillo con una caja no se comporta como una estantería: se mueve, cambia de dirección y no siempre ve al robot. Un robot que solo trata a las personas como obstáculos genéricos puede evitar el choque, pero pasa demasiado cerca, no reduce la velocidad y, cuando el paso está tapado, intenta maniobras de recuperación que con gente alrededor resultan peligrosas.
+
+Además, mandar un robot a un sitio suele exigir conocer sus coordenadas o usar una interfaz gráfica. En un almacén es más natural decir \textit{``pásate por donde se descarga la mercancía y luego vuelve a cargar''}. Para eso el robot tiene que entender frases con varios destinos, referencias indirectas y errores de escritura, y tiene que saber cuándo una orden es ambigua o se refiere a un lugar que no existe.
+
+Este proyecto corresponde a la opción 5 (propuesta libre) de la Práctica~II. Une las dos necesidades en un mismo sistema: un TurtleBot~4 simulado que recibe órdenes en lenguaje natural y navega con Nav2 por un almacén con nueve operarios caminando, detectándolos con visión y adaptando su comportamiento a ellos.
+
+\subsection{Objetivos}
+
+Los objetivos del proyecto son los siguientes:
+
+\begin{enumerate}
+    \item Interpretar órdenes en español con uno o varios destinos, peticiones de estado, cancelación y vuelta a la base de carga, usando un modelo de lenguaje que se ejecute dentro del contenedor y un mecanismo de respaldo que funcione sin él.
+    \item Detectar a las personas con la cámara del robot, situarlas en el mapa y predecir su movimiento a corto plazo.
+    \item Integrar a las personas en Nav2 para que el robot las rodee cuando haya hueco y, cuando no lo haya, frene, se pare y espere a que se libere el paso.
+    \item Medir de forma reproducible el acierto de la interpretación y el efecto de las medidas para personas sobre la navegación.
+\end{enumerate}
+
+\subsection{Alcance y decisiones de partida}
+
+Todo el trabajo se realiza en simulación, dentro del contenedor Docker de la asignatura (ROS~2 Jazzy, Gazebo Harmonic, Nav2 y TurtleBot~4). Se ha mantenido la pila de navegación del TurtleBot~4 sin modificar su código. Los cambios en Nav2 se hacen por configuración: capas de costes, zonas del collision monitor y un árbol de comportamiento propio. El modelo de lenguaje es local, para que el sistema funcione sin conexión durante la demostración y no dependa de servicios externos.
+
+El proyecto partió de un paquete ROS~2 con dos mundos de Gazebo derivados del almacén del TurtleBot~4, un mapa semántico con tres lugares, un nodo que enviaba el robot a un lugar por su nombre y el mapa del almacén construido con SLAM en la Práctica~I. Sobre esa base se han desarrollado la interpretación con LLM, la percepción de personas, su integración en Nav2, un tercer escenario con operarios y las herramientas de evaluación.
+
+\subsection{Organización de la memoria}
+
+La Sección~\ref{sec:estado_arte} repasa los trabajos en los que se apoya el proyecto. La Sección~\ref{sec:entorno} describe la plataforma, el mapa y los escenarios. La Sección~\ref{sec:arquitectura} presenta la arquitectura del sistema y sus interfaces de ROS~2. La Sección~\ref{sec:metodologia} explica cómo funciona cada componente. La Sección~\ref{sec:resultados} recoge los resultados, los problemas encontrados y las limitaciones, y la Sección~\ref{sec:conclusiones} cierra con las conclusiones y el trabajo futuro. El Anexo~\ref{sec:ejecucion} explica cómo instalar y ejecutar el sistema.

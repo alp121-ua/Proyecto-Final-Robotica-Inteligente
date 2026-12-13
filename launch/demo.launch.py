@@ -32,6 +32,12 @@ def generate_launch_description():
         DeclareLaunchArgument('rtf', default_value='1.0'),
         DeclareLaunchArgument('rviz', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('people_layer', default_value='true', choices=['true', 'false']),
+        # Los dos launches comparten las mismas variables de launch, así que
+        # sus argumentos no pueden llamarse igual: el de los pesos de YOLO es
+        # 'yolo_model' porque 'model' ya es el modelo del TurtleBot.
+        # No se meten en GroupAction(scoped=True): el launch del TurtleBot
+        # lanza sus controladores en cadena al terminar cada uno y, fuera del
+        # ámbito, ya no encuentra variables como 'namespace'.
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(share, 'launch', 'simulation_nav2.launch.py')),

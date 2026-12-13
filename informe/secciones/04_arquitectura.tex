@@ -1,0 +1,151 @@
+% Arquitectura del sistema
+\section{Arquitectura del sistema}
+\label{sec:arquitectura}
+
+\subsection{Visión general}
+
+El sistema añade cinco nodos propios a la pila del TurtleBot~4 y Nav2. Tres de ellos están en el camino de la navegación: \texttt{nli\_parser\_node} convierte las órdenes en metas de Nav2, \texttt{dynamic\_obstacle\_node} convierte lo que ve la cámara en personas sobre el mapa y \texttt{dock\_obstacle\_node} marca la base de carga como obstáculo. Los otros dos, \texttt{metrics\_node} y \texttt{experiment\_runner}, solo miden. La Figura~\ref{fig:arquitectura} muestra cómo se conectan.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\footnotesize,
+    caja/.style={draw, rounded corners=3pt, align=center, minimum height=1.05cm, text width=3.7cm, inner sep=3pt},
+    propio/.style={caja, fill=blue!8, draw=blue!60!black, thick},
+    ext/.style={caja, fill=gray!6},
+    flecha/.style={-{Stealth[length=2.2mm]}, thick, draw=black!70},
+    etq/.style={font=\scriptsize\ttfamily, inner sep=1.5pt}
+]
+% fila 1: entradas
+\node[ext] (op) at (0,0) {Operador\\ \scriptsize consola o \texttt{/nli/command}};
+\node[ext] (cam) at (10.4,0) {Cámara OAK-D\\ \scriptsize RGB y profundidad};
+% fila 2: nodos propios
+\node[ext, text width=2.7cm] (ollama) at (-4.4,-2.2) {Ollama\\ \scriptsize \texttt{qwen2.5:3b}, local};
+\node[propio] (nli) at (0,-2.2) {\texttt{nli\_parser\_node}\\ \scriptsize LLM + reglas, secuencia de metas, dock};
+\node[propio] (dock) at (5.2,-2.2) {\texttt{dock\_obstacle\_node}\\ \scriptsize base de carga como obstáculo};
+\node[propio] (det) at (10.4,-2.2) {\texttt{dynamic\_obstacle\_node}\\ \scriptsize YOLOv8, TF2, seguimiento, predicción};
+% fila 3: Nav2
+\node[ext, text width=2.7cm] (amcl) at (-4.4,-5.0) {AMCL\\ \scriptsize TF \texttt{map} $\to$ \texttt{odom}};
+\node[ext] (bt) at (0,-5.0) {\texttt{bt\_navigator}\\ \scriptsize esperar y reintentar};
+\node[ext] (cm) at (5.2,-5.0) {Costmaps, NavFn y MPPI\\ \scriptsize \texttt{people\_layer}, \texttt{dock\_layer}};
+\node[ext] (col) at (10.4,-5.0) {\texttt{collision\_monitor}\\ \scriptsize PeopleSlowdown, PeopleStop};
+\begin{scope}[on background layer]
+\node[draw=black!50, dashed, rounded corners=4pt, fit=(amcl)(bt)(cm)(col), inner sep=7pt,
+      label={[font=\footnotesize\bfseries, anchor=south west]north west:Nav2}] (nav2) {};
+\end{scope}
+% fila 4: robot
+\node[ext, text width=7cm] (robot) at (5.2,-7.6) {TurtleBot 4 en Gazebo Harmonic\\ \scriptsize LiDAR, odometría, parachoques y cámara};
+% conexiones
+\draw[flecha] (op) -- node[etq, right] {texto} (nli);
+\draw[flecha, {Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}] (ollama) -- node[etq, above] {HTTP} (nli);
+\draw[flecha] (cam) -- node[etq, right] {imágenes} (det);
+\draw[flecha] (nli) -- node[etq, right] {NavigateToPose} (bt);
+\draw[flecha] (dock) -- node[etq, right] {/dock/cloud} (cm);
+\draw[flecha] (det) -- node[etq, right] {/people/cloud} (col);
+\draw[flecha] ($(det.south west)+(0.3,0)$) -- ($(cm.north east)+(-0.3,0)$);
+\draw[flecha] (bt) -- (cm);
+\draw[flecha] (cm) -- node[etq, above] {cmd\_vel} (col);
+\draw[flecha] (col.south) -- node[etq, right] {cmd\_vel} (col.south |- robot.east) -- (robot.east);
+\draw[flecha] (robot.west) -| node[etq, pos=0.25, above] {/scan, /odom} (amcl.south);
+\end{tikzpicture}}
+
+\caption{Arquitectura del sistema. En azul, los nodos propios del camino de navegación. Las órdenes llegan a Nav2 como acciones y las personas y la base, como nubes de puntos. El collision monitor es el último filtro antes de las ruedas.}
+\label{fig:arquitectura}
+\end{figure}
+
+El reparto de responsabilidades sigue la organización habitual de ROS~2: cada nodo hace una tarea, se comunica solo con interfaces estándar y puede lanzarse o sustituirse por separado. La lógica que no depende de ROS (el parser, el cliente del LLM, la geometría de la cámara, el seguimiento y la generación de parámetros) está en el módulo \texttt{utils/} y tiene 30 tests que se ejecutan sin ROS.
+
+\subsection{Nodos propios}
+
+La Tabla~\ref{tab:nodos} resume la función de cada nodo. Los detalles de su funcionamiento se explican en la Sección~\ref{sec:metodologia}.
+
+\begin{table}[H]
+\centering
+\caption{Nodos desarrollados en el proyecto.}
+\label{tab:nodos}
+\small
+\begin{tabularx}{\textwidth}{l Y}
+\toprule
+Nodo & Función \\
+\midrule
+\texttt{nli\_parser\_node} & Lee las órdenes de la consola o de \texttt{/nli/command}, las interpreta con el LLM y las reglas, desacopla el robot de la base si hace falta, envía los destinos uno a uno a Nav2, acopla el robot al terminar si la orden lo pide e informa de lo que hace. \\
+\texttt{dynamic\_obstacle\_node} & Detecta personas con YOLOv8 sobre la imagen y la profundidad sincronizadas, las proyecta al marco \texttt{map}, las sigue entre imágenes, predice su posición a 1.5~s y publica la nube de puntos para Nav2. \\
+\texttt{dock\_obstacle\_node} & Publica una nube con la forma de la base de carga, que mide 10~cm de alto y el LiDAR no ve. \\
+\texttt{metrics\_node} & Guarda en CSV una fila por cada meta dada a mano: duración, longitud, distancia mínima a personas y obstáculos, choques y resultado. \\
+\texttt{experiment\_runner} & Ejecuta el experimento de evasión con y sin las medidas para personas y genera la tabla de resultados. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Además hay dos herramientas sin ROS: \texttt{nli\_eval}, que evalúa la interpretación sobre un conjunto de órdenes, y \texttt{tools/generar\_escenario3.py}, que genera el mundo con los operarios.
+
+\subsection{Tópicos, servicios y acciones}
+
+El sistema no define mensajes propios. Se usan tópicos para los datos continuos, acciones para las tareas largas que dan progreso y se pueden cancelar, y servicios para peticiones puntuales. La Tabla~\ref{tab:interfaces} recoge las interfaces que crean o usan los nodos propios.
+
+\begin{table}[H]
+\centering
+\caption{Interfaces de ROS 2 de los nodos propios.}
+\label{tab:interfaces}
+\footnotesize
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}p{4.2cm} Y Y}
+\toprule
+Tipo & Nombre y tipo de mensaje & De $\to$ a & Para qué \\
+\midrule
+Acción & \texttt{navigate\_to\_pose} (\texttt{NavigateToPose}) & \texttt{nli\_parser\_node}, \texttt{experiment\_runner} $\to$ \texttt{bt\_navigator} & Ir a un lugar, con progreso y cancelación \\
+Acción & \texttt{undock}, \texttt{dock} (\texttt{irobot\_create\_msgs}) & \texttt{nli\_parser\_node}, \texttt{experiment\_runner} $\to$ Create~3 & Soltarse de la base y acoplarse \\
+Tópico & \texttt{/nli/command} (\texttt{String}) & cualquier proceso $\to$ \texttt{nli\_parser\_node} & Dar órdenes sin la consola \\
+Tópico & \texttt{/nli/feedback} (\texttt{String} con JSON) & \texttt{nli\_parser\_node} $\to$ \texttt{metrics\_node} & Eventos de cada orden \\
+Tópico & \texttt{/nli/lugares}, \texttt{/nli/plan} (\texttt{MarkerArray}) & \texttt{nli\_parser\_node} $\to$ RViz & Lugares y ruta de la orden \\
+Tópico & \texttt{/people/cloud} (\texttt{PointCloud2}) & \texttt{dynamic\_obstacle\_node} $\to$ costmaps, \texttt{collision\_monitor} & Personas y su predicción \\
+Tópico & \texttt{/people/clear\_far} (\texttt{PointCloud2}) & \texttt{dynamic\_obstacle\_node} $\to$ costmap global & Borrar marcas antiguas de personas \\
+Tópico & \texttt{/people/poses} (\texttt{PoseArray}) & \texttt{dynamic\_obstacle\_node} $\to$ \texttt{metrics\_node}, \texttt{experiment\_runner} & Posiciones para las métricas \\
+Tópico & \texttt{/people/markers}, \texttt{/people/debug\_image} & \texttt{dynamic\_obstacle\_node} $\to$ RViz & Visualización \\
+Tópico & \texttt{/dock/cloud} (\texttt{PointCloud2}) & \texttt{dock\_obstacle\_node} $\to$ costmaps & La base como obstáculo \\
+Tópico & \texttt{collision\_monitor\_state} & \texttt{collision\_monitor} $\to$ \texttt{nli\_parser\_node}, \texttt{experiment\_runner} & Saber cuándo frena o para por una persona \\
+Tópico & \texttt{/initialpose} & \texttt{experiment\_runner} $\to$ AMCL & Reiniciar la localización \\
+Servicio & \texttt{set\_parameters} & \texttt{nli\_parser\_node}, \texttt{experiment\_runner} $\to$ costmaps, \texttt{collision\_monitor} & Activar o desactivar capas y zonas \\
+Servicio & \texttt{bt\_navigator/get\_state} & \texttt{experiment\_runner} $\to$ \texttt{bt\_navigator} & Saber si Nav2 está activo \\
+Servicio & \texttt{clear\_entirely\_*\_costmap} & \texttt{experiment\_runner} $\to$ costmaps & Limpiar tras recolocar el robot \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La navegación es una acción y no un servicio porque una meta puede tardar minutos, el nodo necesita su progreso (pose actual, distancia restante, recuperaciones) y la orden ``para'' tiene que poder cancelarla en cualquier momento. Las condiciones del experimento se cambian con el servicio \texttt{set\_parameters}, porque las capas y las zonas tienen un parámetro \texttt{enabled} dinámico. Así se puede pasar de una condición a otra sin relanzar Nav2.
+
+\subsection{Grafo de ejecución}
+
+La Figura~\ref{fig:rqt_general} muestra el grafo completo con todo el sistema en marcha, obtenido con \texttt{rqt\_graph} en modo \textit{Nodes/Topics (active)}, ocultando los tópicos de depuración, de parámetros y de TF. La densidad del grafo da una idea del número de procesos que intervienen, pero sus etiquetas no se leen a este tamaño. Por eso la Figura~\ref{fig:rqt_nodos} recoge las conexiones reales de cada nodo propio y de los dos nodos de Nav2 con los que hablan.
+
+\begin{figure}[H]
+    \centering
+    \captura[0.75\textwidth]{rqt_graph_rec.png}
+    \caption{Grafo completo del sistema en ejecución (\texttt{rqt\_graph}).}
+    \label{fig:rqt_general}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.49\textwidth}\centering\captura[\textwidth]{nli_parser_node_rec.png}\caption{\texttt{nli\_parser\_node}}\end{subfigure}\hfill
+    \begin{subfigure}{0.49\textwidth}\centering\captura[\textwidth]{collision_monitor_rec.png}\caption{\texttt{collision\_monitor}}\end{subfigure}
+
+    \vspace{2mm}
+    \begin{subfigure}{0.49\textwidth}\centering\captura[\textwidth]{bt_navigator_rec.png}\caption{\texttt{bt\_navigator}}\end{subfigure}\hfill
+    \begin{subfigure}{0.49\textwidth}\centering\captura[\textwidth]{metrics_node_rec.png}\caption{\texttt{metrics\_node}}\end{subfigure}
+
+    \vspace{2mm}
+    \begin{subfigure}{0.49\textwidth}\centering\captura[\textwidth]{dock_obstacle_node_rec.png}\caption{\texttt{dock\_obstacle\_node}}\end{subfigure}
+    \caption{Conexiones reales de cada nodo en \texttt{rqt\_graph}. El nodo de órdenes usa las tres acciones (\texttt{undock}, \texttt{dock} y \texttt{navigate\_to\_pose}) y escucha \texttt{collision\_monitor\_state} y \texttt{dock\_status}. El collision monitor recibe \texttt{/people/cloud} y publica las dos zonas de personas para RViz.}
+    \label{fig:rqt_nodos}
+\end{figure}
+
+El grafo confirma dos detalles de la integración. El collision monitor recibe a la vez \texttt{/scan} y \texttt{/people/cloud}, pero cada zona usa solo una de las dos fuentes: las zonas de personas miran la nube de personas y la zona original del TurtleBot~4 mira el LiDAR. Y la entrada del collision monitor es \texttt{cmd\_vel\_smoothed}, la salida del suavizador de velocidad, mientras que su salida \texttt{cmd\_vel} es la que llega a la base.
+
+\subsection{Lanzamiento y configuración}
+
+El sistema se arranca con dos terminales. La primera lanza \texttt{demo.launch.py}, que incluye dos launches que también se pueden usar por separado: \texttt{simulation\_nav2.launch.py} (Gazebo, robot, base, AMCL, Nav2, \texttt{dock\_obstacle\_node} y RViz) y \texttt{dynamic\_perception.launch.py} (\texttt{dynamic\_obstacle\_node} y \texttt{metrics\_node}). La segunda terminal se usa para el nodo de órdenes o para el experimento. Los comandos están en el Anexo~\ref{sec:ejecucion}.
+
+El launch de la simulación no usa directamente el del TurtleBot~4, porque este sobrescribe la variable \texttt{GZ\_SIM\_RESOURCE\_PATH} con sus propias carpetas y Gazebo no encontraba nuestros mundos. Se replicó ese launch añadiendo la carpeta \texttt{worlds/} y se reutiliza tal cual el que coloca el robot y la base.
+
+La configuración de Nav2 tampoco modifica los ficheros del TurtleBot~4. Al lanzar, \texttt{utils/params.py} lee su \texttt{nav2.yaml} y le añade lo nuestro: las capas \texttt{people\_layer} y \texttt{dock\_layer} en los dos costmaps, justo antes de la inflación; las fuentes y zonas del collision monitor; el árbol de comportamiento propio, y algunos ajustes de los costmaps. El resultado se escribe en \texttt{/tmp/robotica\_inteligente/} y es lo que recibe Nav2. Todos los cambios quedan en tres ficheros del paquete: \texttt{config/people\_layer.yaml}, \texttt{config/dock\_layer.yaml} y \texttt{config/bt\_esperar\_personas.xml}. Del mismo modo se generan los parámetros de AMCL, con la pose inicial del robot para que no haga falta indicarla en RViz, y la configuración de RViz, con los paneles de personas, lugares, zonas e imagen de YOLO.

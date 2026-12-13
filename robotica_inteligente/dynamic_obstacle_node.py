@@ -33,7 +33,8 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 from robotica_inteligente.utils.tracking import PeopleTracker
 from robotica_inteligente.utils.vision import (backproject, depth_to_meters,
-                                               half_fov, image_to_numpy,
+                                               far_clear_points, half_fov,
+                                               image_to_numpy,
                                                inverse_transform_point,
                                                people_cloud_points,
                                                person_depth, to_bgr,
@@ -76,6 +77,8 @@ class DynamicObstacleNode(Node):
         p('body_offset', 0.15)          # del borde visible al centro del cuerpo (m)
         p('max_range', 5.0)             # más allá no se marca
         p('clear_range', 6.0)           # radio del abanico de limpieza
+        p('far_clear_range', 15.0)      # radio del anillo de limpieza lejana (global)
+        p('far_clear_period', 1.0)      # s entre anillos de limpieza lejana
         p('max_rate', 10.0)             # Hz máximos de inferencia
         p('predict_horizon', 1.5)       # s hacia delante que se marca el camino de cada persona
         p('predict_step', 0.5)          # s entre posiciones predichas
@@ -90,6 +93,9 @@ class DynamicObstacleNode(Node):
         self.body_offset = float(g('body_offset'))
         self.max_range = float(g('max_range'))
         self.clear_range = float(g('clear_range'))
+        self.far_clear = far_clear_points(float(g('far_clear_range')))
+        self.far_clear_period = float(g('far_clear_period'))
+        self._last_far = 0.0
         self.min_period = 1.0 / max(0.1, float(g('max_rate')))
         self.debug = bool(g('publish_debug_image'))
         self.horizon = float(g('predict_horizon'))
@@ -122,6 +128,9 @@ class DynamicObstacleNode(Node):
         self.pub_poses = self.create_publisher(PoseArray, '/people/poses', 10)
         self.pub_markers = self.create_publisher(MarkerArray, '/people/markers', 10)
         self.pub_cloud = self.create_publisher(PointCloud2, '/people/cloud', 10)
+        # Limpieza lejana de la capa de personas del costmap global (ver
+        # far_clear_points y la fuente people_far de config/people_layer.yaml)
+        self.pub_clear_far = self.create_publisher(PointCloud2, '/people/clear_far', 1)
         self.pub_debug = self.create_publisher(Image, '/people/debug_image', 5)
 
         self._last_proc = 0.0
@@ -212,6 +221,11 @@ class DynamicObstacleNode(Node):
                                     self.clear_range, hfov, predicted=predicted_cam,
                                     pred_radius=self.pred_radius)
         self.pub_cloud.publish(make_cloud(cloud, header_cam))
+        # mismo frame y misma marca de tiempo que la nube de personas, así el
+        # costmap encuentra la TF; una vez por segundo basta
+        if time.monotonic() - self._last_far >= self.far_clear_period:
+            self._last_far = time.monotonic()
+            self.pub_clear_far.publish(make_cloud(self.far_clear, header_cam))
         self.pub_poses.publish(poses)
         self.pub_markers.publish(markers)
 

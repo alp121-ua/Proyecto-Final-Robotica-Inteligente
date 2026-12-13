@@ -1,0 +1,87 @@
+% Entorno de simulación y escenarios
+\section{Entorno de simulación y escenarios}
+\label{sec:entorno}
+
+\subsection{Plataforma}
+
+Todo el software se ejecuta dentro del contenedor Docker que se usa en la asignatura. El contenedor se llama \texttt{robotica\_inteligente\_grado} y trae ROS~2 Jazzy, Gazebo Harmonic y los paquetes del TurtleBot~4. El código se organiza en un único paquete \texttt{ament\_python} llamado \texttt{robotica\_inteligente}, que se compila con \texttt{colcon}. Las pruebas se han hecho en un equipo con Linux y una GPU NVIDIA, que comparten Gazebo, YOLOv8 y el LLM.
+
+El robot es el TurtleBot~4 estándar. De sus sensores se usan tres:
+
+\begin{itemize}
+    \item El LiDAR 2D (\texttt{/scan}), para la localización y los obstáculos.
+    \item La cámara OAK-D, para detectar personas. Publica la imagen RGB y la de profundidad alineadas en \texttt{/oakd/rgb/preview/*}.
+    \item El parachoques de la base Create~3 (\texttt{/hazard\_detection}), para contar los choques en los experimentos.
+\end{itemize}
+
+La navegación usa la configuración de Nav2 que trae el TurtleBot~4: AMCL para localizarse, NavFn como planificador global y MPPI como controlador, con una velocidad lineal máxima de 0.26~m/s. Sobre ella se añaden las capas, zonas y árbol de comportamiento que se describen en la Sección~\ref{sec:metodologia}.
+
+Gazebo se lanza en dos procesos: el servidor, que ejecuta la física, y la ventana gráfica. Si la ventana se cierra o se bloquea, la simulación y Nav2 siguen funcionando. Se fuerza el motor de render \texttt{ogre2}, porque con Ogre~1 Gazebo se cerraba al dibujar los actores animados. La simulación admite un factor de tiempo real configurable: los experimentos se ejecutan al 50\,\% (\texttt{rtf:=0.5}) y sin ventana, porque a tiempo real el equipo no daba abasto y AMCL perdía al robot. Todos los nodos usan el reloj de la simulación (\texttt{use\_sim\_time}), así que los tiempos medidos son tiempos simulados y no dependen de la velocidad del equipo.
+
+\subsection{Mapa y lugares}
+
+La localización y la planificación global usan el mapa del almacén construido con SLAM en la Práctica~I, una rejilla de 617~$\times$~1002 celdas de 5~cm. El mapa tiene un único cambio manual: en el mundo original había un operario quieto en $(1, -1)$, a 1.4~m de la base de carga, y el robot se quedaba atascado entre los dos al salir. Se movió a $(-4.5, 2.5)$ en los tres mundos y se borraron sus celdas del mapa.
+
+Los destinos se definen en un mapa semántico (\texttt{config/semantic\_map.yaml}). Cada lugar tiene un nombre, una pose en el marco \texttt{map}, una lista de alias y una descripción breve. Los alias son las formas en que un operario puede referirse al lugar, y la descripción se usa en el prompt del LLM. La Tabla~\ref{tab:lugares} recoge los siete lugares y la Figura~\ref{fig:mapa} los sitúa sobre el mapa.
+
+\begin{table}[H]
+\centering
+\caption{Lugares del mapa semántico.}
+\label{tab:lugares}
+\small
+\begin{tabularx}{\textwidth}{l r r Y}
+\toprule
+Lugar & $x$ (m) & $y$ (m) & Alias de ejemplo \\
+\midrule
+\texttt{inicio} & $-0.70$ & $0.00$ & base, casa, punto de partida, estación de carga \\
+\texttt{pasillo\_central} & $1.75$ & $-19.75$ & pasillo principal, pasillo de abajo \\
+\texttt{pasillo\_izquierdo} & $-1.36$ & $13.48$ & pasillo de arriba, pasillo norte \\
+\texttt{zona\_descanso} & $-12.50$ & $9.50$ & cafetería, sala de descanso \\
+\texttt{zona\_carga} & $11.00$ & $-8.00$ & zona de descarga, muelle \\
+\texttt{zona\_norte} & $5.00$ & $22.00$ & fondo del almacén \\
+\texttt{pasillo\_oeste} & $-12.00$ & $-13.00$ & pasillo izquierdo de abajo \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+El lugar \texttt{inicio} no coincide con la posición inicial del robot, $(0, 0)$, porque ahí está acoplado a la base. Se sitúa 0.7~m delante para que Nav2 no intente llegar a un punto ocupado por la propia base. Todos los lugares están en celdas libres y son alcanzables desde \texttt{inicio}; un test del paquete lo comprueba sobre el mapa.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figuras/mapa_escenario3.pdf}
+    \caption{Mapa del almacén con los siete lugares (azul) y los cruces de los nueve operarios del escenario 3 (naranja). Se dibuja con la misma orientación que las capturas de RViz.}
+    \label{fig:mapa}
+\end{figure}
+
+\subsection{Escenarios}
+
+Los tres mundos parten del almacén (\texttt{warehouse}) del TurtleBot~4. La Tabla~\ref{tab:escenarios} resume qué añade cada uno.
+
+\begin{table}[H]
+\centering
+\caption{Escenarios de Gazebo.}
+\label{tab:escenarios}
+\small
+\begin{tabularx}{\textwidth}{l Y Y}
+\toprule
+Escenario & Qué tiene & Para qué sirve \\
+\midrule
+\texttt{escenario1} & Un operario que va y vuelve cruzando la ruta al pasillo central & Probar la reacción ante una sola persona \\
+\texttt{escenario2} & Un muro de 7.2~m que corta la entrada oeste del pasillo de arriba y que no está en el mapa & Comprobar que Nav2 descubre el obstáculo con el LiDAR y replanifica por el este (de 18.4~m a 33.9~m) \\
+\texttt{escenario3} & Nueve operarios que cruzan los pasillos & Demostración y experimentos \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+El escenario de trabajo es el tercero (Figura~\ref{fig:gazebo}). Los operarios son actores de Gazebo: personas animadas que recorren una trayectoria fija. Tienen dos limitaciones que han condicionado el diseño. La primera es que no tienen colisión: el robot los atraviesa, así que el parachoques no puede medir choques con personas. La segunda es que no reaccionan al robot y siguen su ruta aunque lo tengan delante.
+
+\begin{figure}[H]
+    \centering
+    \captura[0.9\textwidth]{gazebo_escenario3.png}
+    \caption{Escenario 3 en Gazebo. El robot está en su base de carga, dentro del recuadro amarillo, y varios operarios cruzan los pasillos.}
+    \label{fig:gazebo}
+\end{figure}
+
+En la primera versión del escenario, los operarios recorrían los pasillos a lo largo a 1~m/s. Como el robot va como máximo a 0.26~m/s, los alcanzaban por detrás, fuera del campo de visión de la cámara, y lo atravesaban sin que pudiera reaccionar. En la versión final los nueve operarios cruzan los pasillos de lado a lado a 0.45~m/s y se paran 4~s en cada extremo, como si cogieran material. Así el robot siempre los ve llegar por un lado.
+
+El mundo no se edita a mano. Lo genera el script \texttt{tools/generar\_escenario3.py} a partir de una lista con los dos extremos de cada cruce. Antes de escribir el mundo, el script comprueba sobre el mapa que cada ruta pasa a más de 0.6~m de cualquier obstáculo y a más de 1.7~m de cada destino, para que ningún operario se quede parado encima de un lugar. Los cruces cortan las rutas hacia todos los destinos: tres en el pasillo central, uno delante de las estanterías al salir de la base, uno en la zona de carga, uno entre la base y la estantería del medio, uno en el pasillo de arriba, uno en el pasillo oeste y uno en el fondo del almacén.

@@ -1,0 +1,184 @@
+% Resultados y discusión
+\section{Resultados y discusión}
+\label{sec:resultados}
+
+Los resultados se dividen en tres partes: la interpretación de órdenes, la percepción y la navegación con personas. Los ficheros originales de los experimentos están en la carpeta \texttt{resultados/} del repositorio.
+
+\subsection{Interpretación de órdenes}
+
+La Tabla~\ref{tab:res_nli} y la Figura~\ref{fig:res_nli} recogen el acierto de los tres métodos sobre las 56 órdenes de evaluación. Una orden se cuenta como acierto si coinciden la intención y los destinos, en el mismo orden.
+
+\begin{table}[H]
+\centering
+\caption{Acierto de la interpretación sobre las 56 órdenes de \texttt{config/nli\_eval.yaml}.}
+\label{tab:res_nli}
+\small
+\begin{tabular}{l r r r}
+\toprule
+Método & Acierto total & Acierto en paráfrasis & Fallos \\
+\midrule
+Solo reglas & 89.3\,\% & 0\,\% (0 de 6) & 6 \\
+Solo LLM (\texttt{qwen2.5:3b}) & 91.1\,\% & 100\,\% (6 de 6) & 5 \\
+LLM + reglas & \textbf{98.2\,\%} & \textbf{100\,\%} (6 de 6) & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.72\textwidth]{figuras/resultados_lenguaje.pdf}
+    \caption{Acierto de cada método en el total de órdenes y en las seis paráfrasis.}
+    \label{fig:res_nli}
+\end{figure}
+
+Los dos métodos simples fallan en órdenes distintas. Los seis fallos de las reglas son exactamente las seis paráfrasis, como ``llévame donde se descarga la mercancía'' o ``métete entre las dos estanterías horizontales'': ninguna contiene un alias, y el parser responde que no entiende la orden. El LLM solo acierta todas las paráfrasis, pero se equivoca en órdenes que las reglas resuelven sin problema, sobre todo con lugares de nombre parecido y con ``cargar'', que confunde con la zona de carga.
+
+La combinación se queda con lo mejor de cada uno y llega al 98.2\,\%. El único fallo es ``ve a la cocina'': la cocina no existe en el mapa y el sistema no la rechaza. Las reglas no encuentran ningún lugar y dejan decidir al LLM, que en lugar de responder \texttt{desconocido} la asigna a un lugar existente. Con el ejemplo del prompt de un lugar inexistente, el sistema sí rechaza los otros lugares de este tipo que hay en la evaluación, como el aparcamiento o la oficina de recursos humanos.
+
+En cuanto al tiempo, las reglas responden en menos de 1~ms. Con el LLM cargado en la GPU, la combinación tarda unos 0.4~s por orden. La primera orden tras arrancar tarda más, porque el modelo se carga en memoria; por eso el nodo hace esa carga al iniciarse y avisa con ``LLM listo''. Para un robot que va a recorrer después decenas de metros, 0.4~s es un retraso irrelevante.
+
+\subsection{Percepción de personas}
+
+En las pruebas, YOLOv8n detecta a los operarios de Gazebo dentro del rango de 5~m, tanto de frente como de lado (Figura~\ref{fig:yolo}). El nodo limita la inferencia a 10 imágenes por segundo para no quitar GPU a Gazebo ni al LLM, y escribe cada 5~s en la terminal los FPS reales, los milisegundos de inferencia y las personas por imagen. En el equipo de pruebas, una vez cargado el modelo, procesa 7.9 imágenes por segundo de media, con 10.1~ms de inferencia y 22.2~ms de procesado total por imagen, que incluye la proyección, el seguimiento y la publicación (media de cuatro intervalos de 5~s). La primera medida, con el modelo recién cargado en la GPU, fue de 4.3 imágenes por segundo y 51.9~ms de inferencia. Como 22.2~ms está muy por debajo de los 100~ms que permite el límite de 10 imágenes por segundo, la tasa la marca la llegada de pares de imágenes sincronizadas desde la simulación y no el coste de YOLOv8n.
+
+Cada detección lleva en la imagen de depuración la distancia calculada con la profundidad, lo que permite comprobar a simple vista que es coherente con lo que se ve. El efecto de la percepción sobre la navegación se mide de forma indirecta en el experimento de evasión: todas las paradas y frenadas de la Tabla~\ref{tab:res_exp3} se producen porque una detección, o su posición prevista, entra en las zonas del collision monitor.
+
+\subsection{Navegación con personas}
+
+\subsubsection{Experimento con tres repeticiones}
+
+La Tabla~\ref{tab:res_exp3} recoge el experimento principal: la ruta de cuatro tramos recorrida tres veces en cada condición, 24 tramos en total, con la simulación al 50\,\% del tiempo real.
+
+\begin{table}[H]
+\centering
+\caption{Experimento de evasión con 3 repeticiones por condición (12 tramos por condición). Tiempos simulados.}
+\label{tab:res_exp3}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l c c c c c c c c}
+\toprule
+Condición & Éxito & \makecell{Tiempo\\medio (s)} & \makecell{Longitud\\media (m)} & \makecell{Dist.\ mínima a\\persona (m)} & \makecell{Dist.\ mínima\\media por tramo (m)} & Paradas & Frenadas & Choques \\
+\midrule
+\texttt{con\_deteccion} & 12/12 & 97.7 & 25.7 & 0.50 & 1.66 & 15 & 46 & 0 \\
+\texttt{solo\_lidar} & 12/12 & 95.8 & 25.1 & 0.78 & 1.76 & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figuras/resultados_tramos.pdf}
+    \caption{Izquierda: tiempo medio de cada tramo en las dos condiciones, con la desviación típica de las tres repeticiones. Derecha: activaciones de las zonas de personas con detección, sumadas en las tres repeticiones. Tramo~1: \texttt{inicio} $\to$ \texttt{pasillo\_central}; tramo~2: \texttt{pasillo\_central} $\to$ \texttt{zona\_carga}; tramo~3: \texttt{zona\_carga} $\to$ \texttt{pasillo\_izquierdo}; tramo~4: \texttt{pasillo\_izquierdo} $\to$ \texttt{inicio}.}
+    \label{fig:res_tramos}
+\end{figure}
+
+Las dos condiciones completan todos los tramos sin un solo choque. El robot ya evitaba a las personas solo con el LiDAR, que ve sus piernas como dos obstáculos pequeños. Lo que aporta la detección es un cambio en cómo se comporta el robot cerca de ellas.
+
+Ese cambio se ve en las reacciones. Con detección, el robot frena 46 veces y se para 15 por personas; sin ella, ninguna. La Figura~\ref{fig:res_tramos} muestra dónde ocurren. El tramo~1 concentra 30 de las 46 frenadas, porque la ruta al pasillo central corta cuatro cruces: el de delante de las estanterías al salir de la base y los tres del pasillo central. El tramo~4 concentra 10 de las 15 paradas. Al volver a \texttt{inicio}, el robot corta el cruce que pasa entre la base y la estantería del medio a pocos metros del destino; la explicación más probable es que ahí la ruta tiene poco margen para apartarse y el robot se encuentra al operario de frente.
+
+Las reacciones cuestan poco tiempo. El tiempo medio por tramo sube de 95.8~s a 97.7~s, un 2\,\%. Casi toda la diferencia está en el tramo~1, que pasa de 95.9~s a 102.7~s por las frenadas en el pasillo central. En los tramos 2, 3 y 4 los tiempos de las dos condiciones se diferencian en menos de 1.5~s. La longitud recorrida también es parecida (25.7~m frente a 25.1~m): el margen de la capa de personas aparta un poco la ruta, pero no obliga a dar rodeos.
+
+La distancia mínima a una persona no separa bien las condiciones. Con detección es menor (0.50~m frente a 0.78~m), y la media por tramo es parecida (1.66~m frente a 1.76~m). El motivo está en el escenario: los operarios son actores que no esquivan al robot y caminan hacia él aunque esté parado. Un robot que se para ante una persona deja que la persona llegue hasta él, así que la distancia mínima depende más de la trayectoria del actor que de lo que haga el robot. Por eso se añadió una métrica que mide el comportamiento del propio robot.
+
+\subsubsection{Velocidad con personas delante}
+
+La Tabla~\ref{tab:res_exp1} recoge una segunda ejecución, con una repetición por condición, que añade la velocidad del robot cuando tiene una persona a menos de 1.5~m y dentro de $\pm 60^\circ$ de su dirección de avance, y el número de instantes en que ocurre.
+
+\begin{table}[H]
+\centering
+\caption{Experimento con la métrica de velocidad, 1 repetición por condición (4 tramos por condición).}
+\label{tab:res_exp1}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l c c c c c c}
+\toprule
+Condición & Éxito & \makecell{Velocidad con persona a\\menos de 1.5~m delante (m/s)} & \makecell{Muestras con\\persona cerca} & \makecell{Tiempo\\medio (s)} & Paradas & Frenadas \\
+\midrule
+\texttt{con\_deteccion} & 4/4 & 0.162 & 14 & 97.0 & 5 & 11 \\
+\texttt{solo\_lidar} & 4/4 & 0.184 & 54 & 96.4 & 0 & 0 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Con detección, el robot pasa casi cuatro veces menos tiempo con una persona cerca y delante (14 muestras frente a 54). La capa de personas aparta la ruta antes de que la persona llegue a esa distancia y la predicción hace que el robot evite el punto por donde va a pasar. Cuando aun así tiene a alguien delante, va un 12\,\% más despacio (0.162~m/s frente a 0.184~m/s, con una velocidad máxima de 0.26~m/s). Al ser una sola repetición, estas cifras son orientativas, pero van en la misma dirección que las reacciones de la Tabla~\ref{tab:res_exp3}.
+
+En esta ejecución se registró también el error de AMCL al final de cada tramo, comparando su pose con la posición real del robot en Gazebo. El error medio fue de 0.31~m y el máximo, de 0.58~m, al final del primer tramo sin detección. Ese caso superó el umbral de 0.5~m y el script corrigió AMCL antes del tramo siguiente, aunque el tramo se había completado sin problemas.
+
+Los dos experimentos se hicieron antes de añadir la limpieza lejana de la capa de personas (Sección~\ref{sec:capa_personas}). Ese cambio solo afecta a las marcas a más de 6~m del robot, que influyen en la ruta global, y no a la reacción ante las personas cercanas, que es lo que miden los experimentos.
+
+\subsection{Comportamiento observado}
+
+La Figura~\ref{fig:rviz_personas} muestra el robot saliendo de la base hacia el pasillo central con un operario cerca. El costmap global está limpio salvo las marcas de las personas que la cámara ve en ese momento. Delante del robot se distinguen las dos zonas del collision monitor y la ruta planificada.
+
+\begin{figure}[H]
+    \centering
+    \captura[0.9\textwidth]{rviz_personas.png}
+    \caption{RViz durante la navegación: mapa de costes global, lugares del mapa semántico, ruta hacia \texttt{pasillo\_central} (naranja) y zonas de frenado y parada delante del robot.}
+    \label{fig:rviz_personas}
+\end{figure}
+
+La Figura~\ref{fig:parada} recoge cuatro momentos de la navegación con personas cerca. En el primero, la persona está marcada en el costmap junto al robot al salir de la base. En el segundo, el robot tiene delante una persona detectada, con su posición actual y las posiciones previstas, y la ruta local se aparta de ella. En el tercero, una persona cruza la ruta hacia \texttt{pasillo\_central} y su marca se alarga en la dirección en la que camina. En el cuarto, el robot está detenido con una persona delante, a la espera de que deje el paso libre. En la consola, cada uno de estos momentos aparece como ``Persona cerca: reduzco la velocidad'' o ``Persona justo delante: me paro'', seguido de ``Paso libre: continúo'' cuando la persona se aleja.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.53\textwidth}\centering\captura[\textwidth]{parada.png}\caption{Persona junto al robot al salir de la base.}\end{subfigure}\hfill
+    \begin{subfigure}[b]{0.44\textwidth}\centering\captura[\textwidth]{parada_por_persona_y_deteccion.png}\caption{Persona detectada delante, con su predicción.}\end{subfigure}
+    \par\medskip
+    \begin{subfigure}{0.30\textwidth}\centering\includegraphics[height=5cm]{figuras/deteccion_persona_yolo.png}\caption{Persona cruzando la ruta.}\end{subfigure}\hfill
+    \begin{subfigure}{0.66\textwidth}\centering\includegraphics[height=5cm]{figuras/parada_robot.png}\caption{Robot detenido con una persona delante.}\end{subfigure}
+    \caption{Reacción ante personas vista en RViz. Las marcas moradas y azules son el coste de la capa de personas y de la inflación; las zonas roja y naranja delante del robot son las de parada y frenado.}
+    \label{fig:parada}
+\end{figure}
+
+La vuelta a la base también funciona de principio a fin. Con la orden ``vuelve a cargar'', el robot navega hasta \texttt{inicio} sin chocar con la base, gracias a la capa \texttt{dock\_layer}, y después la acción \texttt{dock} lo acopla (Figura~\ref{fig:dock}).
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.42\textwidth}\centering\captura[\textwidth]{robot_acoplado.png}\caption{Robot acoplado en Gazebo.}\end{subfigure}\hfill
+    \begin{subfigure}{0.56\textwidth}\centering\captura[\textwidth]{llm_acoplandose.png}\caption{Consola durante la llegada y el acople.}\end{subfigure}
+    \caption{Vuelta a la base de carga. El nodo informa de la distancia restante, de la llegada a \texttt{inicio} y del acople.}
+    \label{fig:dock}
+\end{figure}
+
+\subsection{Problemas encontrados y soluciones}
+
+Muchas decisiones del diseño salieron de problemas que aparecieron durante el desarrollo. La Tabla~\ref{tab:problemas} recoge los más importantes.
+
+\begin{table}[H]
+\centering
+\caption{Problemas encontrados durante el desarrollo y su solución.}
+\label{tab:problemas}
+\footnotesize
+\begin{tabularx}{\textwidth}{Y Y Y}
+\toprule
+Problema & Causa & Solución \\
+\midrule
+Gazebo no encontraba los mundos propios & El launch del TurtleBot~4 sobrescribe \texttt{GZ\_SIM\_RESOURCE\_PATH} & Launch propio que replica el original y añade \texttt{worlds/} \\
+El robot se enganchaba en la base al salir & Navegaba sin desacoplarse & \texttt{undock} automático e \texttt{inicio} delante de la base \\
+El robot chocaba con la base al volver & La base mide 10~cm y el LiDAR pasa por encima & \texttt{dock\_obstacle\_node} y la capa \texttt{dock\_layer} \\
+El robot se atascaba al salir entre la base y un operario quieto & El mundo original tiene una persona a 1.4~m de la base & Operario movido y borrado del mapa \\
+Los operarios atravesaban al robot & Recorrían los pasillos a 1~m/s y lo alcanzaban por detrás & Cruces a 0.45~m/s con pausas y predicción de trayectoria \\
+Gazebo se cerraba al arrancar & Fallo de Ogre~1 con los actores animados & Motor de render \texttt{ogre2} \\
+Un fallo de la ventana de Gazebo tiraba toda la simulación & Servidor y ventana en el mismo proceso & Procesos separados y opción \texttt{gui:=false} \\
+AMCL perdía al robot y aparecían errores de extrapolación de TF & El equipo no mantenía la simulación a tiempo real & Opción \texttt{rtf:=0.5} y tiempos en reloj de simulación \\
+El collision monitor dejaba de responder a mitad del experimento & Su corrección de desfase (\texttt{base\_shift\_correction}) & Desactivarla \\
+El LLM confundía ``cargar'' con la zona de carga y lugares parecidos & Modelo pequeño & Combinación con las reglas \\
+\texttt{colcon build} rompía el paquete & \texttt{setuptools} instalado con pip, incompatible con \texttt{--symlink-install} & El script de instalación lo desinstala \\
+El experimento daba un 67\,\% de éxito sin motivo & El tiempo límite se medía en tiempo real con la simulación al 50\,\% & Tiempos y límites en tiempo simulado \\
+Un fallo aislado detenía un experimento de una hora & Tras un atasco, AMCL se perdía y no había camino & Detección de atascos, recolocación y corrección de AMCL \\
+Marcas de personas que ya no estaban en el costmap global & La limpieza solo llegaba a 6~m & Anillo de limpieza de 6 a 15~m \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Limitaciones}
+
+Las principales limitaciones del trabajo son las siguientes:
+
+\begin{itemize}
+    \item \textbf{Personas simuladas.} Los actores de Gazebo no tienen colisión ni reaccionan al robot. No se puede medir la comodidad de las personas, y la distancia mínima depende más de su trayectoria fija que del robot. Los choques del parachoques solo miden choques con objetos, no con personas.
+    \item \textbf{Pocas repeticiones.} El experimento principal tiene 12 tramos por condición y el de la velocidad, 4. Las diferencias en reacciones son claras, pero las de tiempo y velocidad no permiten conclusiones estadísticas.
+    \item \textbf{Solo simulación.} En un robot real la profundidad de la cámara es más ruidosa, la detección falla más con oclusiones y la odometría se degrada más. Los parámetros de la capa y las zonas habría que ajustarlos de nuevo.
+    \item \textbf{Predicción simple.} La predicción supone que cada persona sigue en línea recta a velocidad constante. Funciona con operarios que cruzan pasillos, pero no anticipa giros ni paradas.
+    \item \textbf{Lugares que no existen.} El LLM todavía asigna algún lugar inexistente a uno del mapa, como en el caso de ``ve a la cocina''.
+\end{itemize}

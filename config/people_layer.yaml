@@ -9,6 +9,14 @@
 #     (está más lejos que obstacle_max_range, así que no marca)
 # Además, el LiDAR (/scan) limpia la capa en 360º para que no queden
 # "fantasmas" de personas que ya se han ido.
+# Esas dos limpiezas solo llegan a 6 m: lo que la cámara marcó y quedó más
+# lejos (el robot se alejó o una estantería lo tapa) no lo borraba nadie, y el
+# planificador global esquivaba personas que ya no estaban. Por eso el costmap
+# global tiene una tercera fuente, people_far: /people/clear_far es un anillo
+# de 360º a 15 m que solo limpia, y solo a partir de 6 m (raytrace_min_range).
+# Más allá de 6 m la cámara nunca marca (obstacle_max_range 5.5), así que
+# cualquier marca ahí es antigua. Como esta capa solo contiene personas, los
+# rayos pueden cruzar estanterías sin borrar nada más.
 layer_name: people_layer
 
 local_layer:
@@ -44,7 +52,7 @@ global_layer:
   enabled: true
   footprint_clearing_enabled: true
   combination_method: 1
-  observation_sources: "people scan_clearing"
+  observation_sources: "people scan_clearing people_far"
   people:
     topic: /people/cloud
     data_type: "PointCloud2"
@@ -66,6 +74,18 @@ global_layer:
     raytrace_min_range: 0.0
     raytrace_max_range: 6.0
     obstacle_max_range: 6.0
+  people_far:
+    topic: /people/clear_far
+    data_type: "PointCloud2"
+    marking: false
+    clearing: true
+    min_obstacle_height: -0.5
+    max_obstacle_height: 2.5
+    obstacle_max_range: 15.0
+    raytrace_min_range: 6.0
+    raytrace_max_range: 15.0
+    observation_persistence: 0.0
+    expected_update_rate: 0.0
 
 # Ajustes sobre el nav2.yaml del TurtleBot 4 (se aplican con o sin capa).
 overrides:

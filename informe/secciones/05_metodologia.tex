@@ -1,0 +1,383 @@
+% Metodología e implementación
+\section{Metodología e implementación}
+\label{sec:metodologia}
+
+Esta sección explica cómo funciona cada parte del sistema: la interpretación de las órdenes, la percepción de personas, su integración en la navegación y las herramientas con las que se ha evaluado todo.
+
+\subsection{Interpretación de órdenes}
+\label{sec:nlu}
+
+Cada orden pasa por dos intérpretes: un parser de reglas (\texttt{utils/nlu.py}) y un LLM local (\texttt{utils/llm.py}). Los dos producen el mismo resultado: una intención (navegar, cancelar, listar lugares, preguntar el estado o desconocida), la lista ordenada de destinos y dos marcas, una que indica si hay que tener cuidado con las personas y otra que indica si hay que volver a cargar. La función \texttt{interpret()} decide cuál de los dos resultados se usa.
+
+\subsubsection{Parser de reglas}
+
+El parser normaliza el texto (minúsculas, sin tildes ni signos) y busca en él los alias de cada lugar del mapa semántico. Los alias se prueban de más largo a más corto, para que ``pasillo central'' no se confunda con ``pasillo'', y los destinos se ordenan por su posición en la frase. Así, ``pásate por la zona de carga y luego por la cafetería'' da \texttt{zona\_carga} y \texttt{zona\_descanso}, en ese orden. Además:
+
+\begin{itemize}
+    \item Tolera errores de escritura con \texttt{difflib}. Un fragmento de la frase se acepta como alias si su similitud con él es al menos 0.82, y el resultado se considera seguro a partir de 0.88.
+    \item Reconoce la cancelación (``para'', ``quieto'', ``detente''), la petición de los lugares disponibles y la pregunta por el estado.
+    \item Detecta la vuelta a la base de carga (``vuelve a cargar'', ``ponte a cargar'', ``tengo poca batería''). En ese caso añade \texttt{inicio} como último destino y activa la marca de acoplarse.
+    \item Marca como ambiguas las referencias genéricas. ``Ve al pasillo'' no se ejecuta, porque el mapa tiene cuatro pasillos, y el nodo pide que se concrete.
+\end{itemize}
+
+El parser es inmediato (menos de 1~ms por orden) y fiable con nombres exactos. Su límite son las paráfrasis: ``ve al sitio donde los operarios se toman el café'' no contiene ningún alias y no la entiende.
+
+\subsubsection{LLM local}
+
+El modelo es \texttt{qwen2.5:3b}, servido por Ollama dentro del contenedor. Se eligió el tamaño de 3 mil millones de parámetros porque cabe en la GPU junto a Gazebo y YOLOv8 y responde en unos 0.4~s. El prompt de sistema incluye la lista de lugares con sus alias y su descripción, las reglas de cada campo y cinco ejemplos. Dos de los ejemplos enseñan a responder \texttt{desconocido}: uno con una referencia ambigua (``ve al pasillo'') y otro con un lugar que no existe (``llévame al despacho del jefe'').
+
+La respuesta se restringe con un esquema JSON que Ollama aplica durante la generación. Los destinos son una lista cuyos elementos solo pueden tomar los nombres de los lugares del mapa, así que el modelo no puede inventarse un destino:
+
+\begin{lstlisting}[language=Python, caption={Esquema de la respuesta del LLM (\texttt{utils/llm.py}).}, label={lst:esquema}]
+{'type': 'object',
+ 'properties': {
+   'intent': {'type': 'string',
+              'enum': ['navegar', 'cancelar', 'listar',
+                       'estado', 'desconocido']},
+   'destinations': {'type': 'array',
+                    'items': {'type': 'string',
+                              'enum': lugares}},
+   'avoid_people': {'type': 'boolean'}},
+ 'required': ['intent', 'destinations', 'avoid_people']}
+\end{lstlisting}
+
+La temperatura es 0, para que la misma orden dé siempre la misma respuesta. Al arrancar, el nodo comprueba si el servidor de Ollama está en marcha, lo lanza si no lo está y carga el modelo en memoria con una petición vacía, que tarda unos segundos la primera vez. Mientras tanto, y siempre que el LLM no responda en 8~s, se usan solo las reglas.
+
+\subsubsection{Combinación de los dos intérpretes}
+
+Las primeras pruebas mostraron que cada intérprete falla donde el otro acierta. El LLM entiende las paráfrasis, pero el modelo de 3B confundía lugares de nombre parecido y tomaba ``cargar'' por ``zona de carga''. Las reglas no se equivocan con un alias exacto, pero no entienden nada que no esté escrito con esas palabras. La combinación sigue el flujo de la Figura~\ref{fig:interpret}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\footnotesize,
+    paso/.style={draw, rounded corners=3pt, align=center, fill=gray!6, minimum height=0.9cm, text width=3.2cm},
+    dec/.style={draw, diamond, aspect=2.4, align=center, fill=blue!6, inner sep=1pt, text width=2.6cm},
+    fin/.style={draw, rounded corners=3pt, align=center, fill=blue!8, draw=blue!60!black, thick, text width=3.0cm, minimum height=0.9cm},
+    flecha/.style={-{Stealth[length=2mm]}, thick, draw=black!70},
+    etq/.style={font=\scriptsize, inner sep=1.5pt}
+]
+\node[paso] (orden) at (0,0) {Orden de texto};
+\node[paso] (reglas) at (0,-1.5) {Parser de reglas};
+\node[dec] (d1) at (0,-3.3) {¿Cancelar o ambigua?};
+\node[fin] (f1) at (4.6,-3.3) {Reglas};
+\node[paso] (llm) at (0,-5.2) {LLM con esquema JSON};
+\node[dec] (d2) at (0,-7.0) {¿Las reglas están seguras?};
+\node[dec] (d3) at (4.6,-8.8) {¿El LLM mantiene sus destinos?};
+\node[fin] (f2) at (9.2,-8.8) {LLM (\texttt{llm+reglas})};
+\node[fin] (f3) at (4.6,-10.7) {Reglas (corrigen al LLM)};
+\node[dec] (d4) at (-4.6,-8.8) {¿El LLM duda y las reglas no?};
+\node[fin] (f4) at (-4.6,-10.7) {Reglas (LLM dudó)};
+\node[fin] (f5) at (-9.0,-8.8) {LLM};
+\draw[flecha] (orden) -- (reglas);
+\draw[flecha] (reglas) -- (d1);
+\draw[flecha] (d1) -- node[etq, above] {sí} (f1);
+\draw[flecha] (d1) -- node[etq, right] {no} (llm);
+\draw[flecha] (llm) -- (d2);
+\draw[flecha] (d2) -| node[etq, above, pos=0.25] {sí} (d3);
+\draw[flecha] (d2) -| node[etq, above, pos=0.25] {no} (d4);
+\draw[flecha] (d3) -- node[etq, above] {sí} (f2);
+\draw[flecha] (d3) -- node[etq, right] {no} (f3);
+\draw[flecha] (d4) -- node[etq, right] {sí} (f4);
+\draw[flecha] (d4) -- node[etq, above] {no} (f5);
+\end{tikzpicture}}
+\caption{Decisión entre el LLM y las reglas en \texttt{interpret()}. ``Seguras'' significa que han encontrado los lugares por alias exactos. ``Mantiene sus destinos'' significa que el LLM devuelve los mismos destinos en el mismo orden, aunque añada otros descritos con otras palabras. La marca de volver a cargar la deciden siempre las reglas.}
+\label{fig:interpret}
+\end{figure}
+
+La regla general es que un alias exacto es más fiable que un modelo de 3B, y que el LLM aporta justo donde las reglas no llegan. La Tabla~\ref{tab:interpret_casos} muestra un ejemplo de cada rama.
+
+\begin{table}[H]
+\centering
+\caption{Ejemplos de cada rama de la combinación.}
+\label{tab:interpret_casos}
+\small
+\begin{tabularx}{\textwidth}{Y l Y}
+\toprule
+Orden & Decide & Resultado \\
+\midrule
+``para'' & Reglas, sin esperar al LLM & Cancela la meta en curso \\
+``ve al pasillo'' & Reglas, sin esperar al LLM & Ambigua: pide concretar \\
+``ve al pasillo central y luego donde se toma el café'' & LLM (\texttt{llm+reglas}) & \texttt{pasillo\_central}, \texttt{zona\_descanso} \\
+``ve a la zona de carga y luego ponte a cargar'' & Reglas (corrigen al LLM) & \texttt{zona\_carga}, \texttt{inicio} y acoplarse \\
+``llévame donde se descarga la mercancía'' & LLM & \texttt{zona\_carga} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Ejecución de la orden}
+
+\texttt{nli\_parser\_node} recibe el texto por su consola o por el tópico \texttt{/nli/command} y lo interpreta en un hilo aparte, para no bloquear la recepción de mensajes mientras el LLM responde. Con el resultado:
+
+\begin{enumerate}
+    \item Si el robot está acoplado, según \texttt{/dock\_status}, lanza la acción \texttt{undock} antes de salir.
+    \item Vuelve a activar la capa de personas y las zonas del collision monitor con el servicio \texttt{set\_parameters}, por si un experimento las dejó apagadas. El robot nunca navega sin ellas.
+    \item Envía los destinos a Nav2 de uno en uno con la acción \texttt{NavigateToPose} y espera el resultado de cada uno antes de enviar el siguiente.
+    \item Si la orden pedía cargar, al llegar a \texttt{inicio} lanza la acción \texttt{dock} del Create~3, que hace la maniobra final de acople.
+\end{enumerate}
+
+Durante la navegación, el nodo informa en la consola de la distancia restante y de lo que hace el robot ante las personas: ``Persona cerca: reduzco la velocidad'', ``Persona justo delante: me paro'', ``Camino bloqueado: espero a que se libere (intento 2/30)'' o ``Paso libre: continúo''. Estos mensajes salen del estado del collision monitor y del número de recuperaciones que devuelve Nav2. Además dibuja en RViz los lugares del mapa (\texttt{/nli/lugares}) y la ruta de la orden (\texttt{/nli/plan}), y publica cada evento en \texttt{/nli/feedback} para las métricas. La Figura~\ref{fig:terminal} muestra una sesión de la consola y la Figura~\ref{fig:lugares_plan}, la ruta de una orden en RViz.
+
+\begin{figure}[H]
+    \centering
+    \captura[\textwidth]{terminal_ordenes_rec.png}
+    \caption{Consola de \texttt{nli\_parser\_node}. Al arrancar lista los lugares y carga el modelo. En la orden ``ve a la zona de carga y luego ponte a cargar'' las reglas corrigen al LLM, el robot se desacopla y navega hacia \texttt{zona\_carga}, y la orden ``para'' cancela la meta.}
+    \label{fig:terminal}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \captura[0.85\textwidth]{rviz_lugares_plan.png}
+    \caption{Lugares del mapa semántico (puntos verdes) y ruta numerada de una orden en RViz.}
+    \label{fig:lugares_plan}
+\end{figure}
+
+\subsection{Percepción de personas}
+\label{sec:percepcion}
+
+\texttt{dynamic\_obstacle\_node} convierte cada persona que ve la cámara en un punto del mapa con velocidad. Procesa como máximo 10 imágenes por segundo, siguiendo los pasos de la Figura~\ref{fig:percepcion}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\footnotesize,
+    paso/.style={draw, rounded corners=3pt, align=center, fill=gray!6, minimum height=1.25cm, text width=2.35cm},
+    flecha/.style={-{Stealth[length=2mm]}, thick, draw=black!70}
+]
+\node[paso] (s1) at (0,0) {RGB y profundidad sincronizadas};
+\node[paso] (s2) at (2.9,0) {YOLOv8n: clase \texttt{person}, conf.\ $\geq 0.45$};
+\node[paso] (s3) at (5.8,0) {Profundidad: percentil 30 del torso};
+\node[paso] (s4) at (8.7,0) {Proyección 3D y TF2 a \texttt{map}};
+\node[paso] (s5) at (11.6,0) {Seguimiento y velocidad};
+\node[paso] (s6) at (14.5,0) {Predicción a 0.5, 1.0 y 1.5~s};
+\node[paso, fill=blue!8, draw=blue!60!black, thick] (s7) at (14.5,-2.0) {\texttt{/people/cloud}};
+\node[paso] (s8) at (11.6,-2.0) {\texttt{/people/poses}, marcadores, imagen};
+\foreach \a/\b in {s1/s2, s2/s3, s3/s4, s4/s5, s5/s6} \draw[flecha] (\a) -- (\b);
+\draw[flecha] (s6) -- (s7);
+\draw[flecha] (s5) -- (s8);
+\end{tikzpicture}}
+\caption{Proceso de \texttt{dynamic\_obstacle\_node} en cada imagen.}
+\label{fig:percepcion}
+\end{figure}
+
+\subsubsection{Detección y distancia}
+
+El nodo recibe la imagen RGB y la de profundidad sincronizadas con \texttt{message\_filters}, para que las dos correspondan al mismo instante. Los tópicos son \texttt{/oakd/rgb/preview/image\_raw} y \texttt{/oakd/rgb/preview/depth}. YOLOv8n, el modelo más pequeño de la familia, preentrenado en COCO, busca la clase \texttt{person} con una confianza mínima de 0.45. Se usa la GPU si está disponible. Se eligió el modelo más ligero porque comparte la GPU con Gazebo y con el LLM, y detecta sin problemas a los actores de Gazebo.
+
+Para saber a qué distancia está la persona no se usa todo el recuadro. Por los lados del recuadro se cuela el fondo, que está más lejos, así que se toma solo la zona central, entre el 30\,\% y el 70\,\% del ancho y entre el 25\,\% y el 65\,\% del alto, que corresponde al torso. De los valores válidos de esa zona se toma el percentil 30, que favorece la superficie más cercana, que es la persona.
+
+\subsubsection{Proyección al mapa}
+
+Con la profundidad $z$ y los parámetros de la cámara de \texttt{camera\_info} (focales $f_x$, $f_y$ y centro óptico $c_x$, $c_y$), el píxel $(u, v)$ del centro de la persona se proyecta a un punto 3D en el marco óptico de la cámara con el modelo estenopeico:
+
+\begin{equation}
+\mathbf{p}_{c} = \begin{pmatrix} (u - c_x)\, z / f_x \\ (v - c_y)\, z / f_y \\ z \end{pmatrix}.
+\label{eq:proyeccion}
+\end{equation}
+
+La cámara ve la superficie del cuerpo, no su centro, así que el punto se aleja 0.15~m a lo largo del rayo. Después, TF2 lo transforma del marco \texttt{oakd\_rgb\_camera\_optical\_frame} al marco \texttt{map} con la cadena de transformaciones del robot, que incluye la corrección de AMCL:
+
+\begin{equation}
+\mathbf{p}_{map} = {}^{map}T_{odom}\; {}^{odom}T_{base}\; {}^{base}T_{cam}\; \mathbf{p}_{c}.
+\end{equation}
+
+Las detecciones a más de 5~m se descartan, para no marcar personas lejanas con una profundidad poco precisa.
+
+\subsubsection{Seguimiento y predicción}
+
+\texttt{utils/tracking.py} mantiene una lista de personas seguidas. En cada imagen, cada detección se empareja con la persona más cercana de la lista, siempre que esté a menos de 1~m; las detecciones sin pareja crean una persona nueva y las personas que no se ven durante 1~s se olvidan. La velocidad de cada persona se estima con una media móvil exponencial sobre la velocidad entre dos detecciones:
+
+\begin{equation}
+\mathbf{v}_k = \alpha\, \frac{\mathbf{p}_k - \mathbf{p}_{k-1}}{t_k - t_{k-1}} + (1 - \alpha)\, \mathbf{v}_{k-1}, \qquad \alpha = 0.5.
+\end{equation}
+
+Las velocidades de más de 2~m/s se descartan como saltos imposibles. Cuando una persona lleva al menos tres detecciones y se mueve a más de 0.15~m/s, se predice su posición suponiendo que sigue en línea recta: $\hat{\mathbf{p}}(t + \tau) = \mathbf{p}_k + \mathbf{v}_k\, \tau$, con $\tau \in \{0.5, 1.0, 1.5\}$~s.
+
+La predicción es necesaria por la diferencia de velocidades. Los operarios caminan a 0.45~m/s y el robot va como máximo a 0.26~m/s, así que, si solo se marca la posición actual, la persona ya está encima cuando el robot reacciona. Marcando por dónde va a pasar, el planificador y el frenado se adelantan.
+
+\subsubsection{Nube de puntos para Nav2}
+
+El resultado se publica como una nube de puntos en el marco de la cámara (\texttt{/people/cloud}), que es el formato que entienden tanto los costmaps como el collision monitor. La nube tiene tres partes:
+
+\begin{itemize}
+    \item Un disco relleno de 0.40~m de radio alrededor de cada persona, que marca su espacio personal.
+    \item Un disco de 0.30~m en cada posición prevista de las personas que se mueven.
+    \item Un abanico de puntos a 6~m en todo el campo de visión de la cámara, que solo sirve para limpiar (ver la Sección~\ref{sec:capa_personas}).
+\end{itemize}
+
+Además se publican las posiciones en el mapa (\texttt{/people/poses}), marcadores para RViz con la persona y sus posiciones futuras (\texttt{/people/markers}) y la imagen con los recuadros de YOLO (\texttt{/people/debug\_image}). La Figura~\ref{fig:yolo} muestra dos detecciones.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.48\textwidth}\centering\captura[\textwidth]{yolo_deteccion.png}\caption{Persona cercana cruzando por delante del robot.}\end{subfigure}\hfill
+    \begin{subfigure}{0.48\textwidth}\centering\captura[\textwidth]{deteccion_persona_yolo_2.png}\caption{Operario entre estanterías, con la confianza y la distancia estimada.}\end{subfigure}
+    \caption{Imagen de depuración de \texttt{dynamic\_obstacle\_node} en RViz. Cada recuadro lleva la confianza de YOLO y la distancia calculada con la profundidad.}
+    \label{fig:yolo}
+\end{figure}
+
+\subsection{Navegación en presencia de personas}
+\label{sec:navegacion}
+
+Nav2 usa las personas de tres formas complementarias, que actúan a distintas distancias y en distintos momentos. La capa de costes hace que el robot planifique alrededor de ellas. El collision monitor frena o para el robot cuando alguien está delante. Y el árbol de comportamiento decide qué hacer cuando no hay paso.
+
+\subsubsection{Capa de personas en los costmaps}
+\label{sec:capa_personas}
+
+\texttt{people\_layer} es una capa \texttt{ObstacleLayer} de Nav2 añadida a los dos costmaps, el local y el global, justo antes de la inflación. Su fuente de marcado es \texttt{/people/cloud}, así que marca los discos de las personas y de sus posiciones futuras, y la capa de inflación añade alrededor el coste decreciente que mantiene al robot a distancia. El planificador global recalcula el camino una vez por segundo, por lo que la ruta se aparta de las personas y de por dónde van a pasar. Para que el robot vea venir a las personas con más antelación, se ha ampliado el costmap local de 3~$\times$~3~m, el valor del TurtleBot~4, a 5~$\times$~5~m, y se ha subido la frecuencia de actualización del costmap global a 3~Hz.
+
+El problema de una capa de obstáculos es borrar lo que ya no está. Una celda marcada solo se borra cuando un rayo de una fuente de limpieza la atraviesa. La capa tiene tres fuentes de limpieza, resumidas en la Tabla~\ref{tab:capa_personas}.
+
+\begin{table}[H]
+\centering
+\caption{Fuentes de la capa \texttt{people\_layer}.}
+\label{tab:capa_personas}
+\small
+\begin{tabularx}{\textwidth}{l l l l Y}
+\toprule
+Fuente & Tópico & Marca & Limpia & Alcance \\
+\midrule
+\texttt{people} & \texttt{/people/cloud} & Sí, hasta 5.5~m & Sí, hasta 6~m & Campo de visión de la cámara (el abanico a 6~m) \\
+\texttt{scan\_clearing} & \texttt{/scan} & No & Sí, hasta 6~m & 360° alrededor del robot, sin atravesar obstáculos \\
+\texttt{people\_far} & \texttt{/people/clear\_far} & No & Sí, de 6 a 15~m & 360°, solo en el costmap global \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Las dos primeras fuentes limpian cerca del robot. Con ellas solas, lo que la cámara marcaba y quedaba a más de 6~m, porque el robot se alejaba o una estantería lo tapaba, no lo borraba nadie, y en el costmap global se acumulaban marcas de personas que ya no estaban. La tercera fuente lo resuelve: \texttt{dynamic\_obstacle\_node} publica una vez por segundo un anillo de 2400 puntos a 15~m, y la capa lo usa para limpiar solo entre 6 y 15~m. Como la cámara nunca marca más allá de 5.5~m, cualquier marca en esa franja es antigua. Y como la capa solo contiene personas, los rayos pueden atravesar las estanterías sin borrar nada más. Con 0.15° entre rayos, a 15~m quedan separados 3.9~cm, menos que una celda de 5~cm, así que no quedan restos entre rayo y rayo.
+
+\subsubsection{Zonas de frenado y parada}
+
+El collision monitor de Nav2~\cite{nav2docs} se sitúa entre el controlador y la base: recibe la velocidad suavizada y puede reducirla o anularla antes de enviarla a las ruedas. Se le han añadido dos zonas que solo miran a la nube de personas, no al LiDAR (Figura~\ref{fig:zonas}):
+
+\begin{itemize}
+    \item \textbf{PeopleSlowdown}: 1.8~m por delante y 1.0~m de ancho. Si hay algún punto de personas dentro, reduce la velocidad al 40\,\%.
+    \item \textbf{PeopleStop}: 0.65~m por delante y 0.56~m de ancho. Si hay algún punto dentro, para el robot.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=2.6, font=\footnotesize]
+\draw[fill=orange!15, draw=orange!80!black, thick] (0,-0.5) rectangle (1.8,0.5);
+\draw[fill=red!20, draw=red!70!black, thick] (0,-0.28) rectangle (0.65,0.28);
+\draw[fill=gray!40, draw=black] (0,0) circle (0.17);
+\draw[-{Stealth}, thick] (0,0) -- (0.32,0);
+\node[font=\scriptsize] at (-0.33,0) {robot};
+\node[font=\scriptsize] at (0.38,-0.40) {PeopleStop (parada)};
+\node[align=center, font=\scriptsize] at (1.25,0.30) {PeopleSlowdown\\ 40\,\% de la velocidad};
+\fill[blue!60] (1.55,-0.20) circle (0.05);
+\draw[blue!60, dashed] (1.55,-0.20) -- (1.18,-0.05);
+\fill[blue!30] (1.18,-0.05) circle (0.035);
+\node[font=\scriptsize, blue!60!black, anchor=north] at (1.58,-0.26) {persona};
+\node[font=\scriptsize, blue!60!black, anchor=north] at (1.08,-0.10) {predicción};
+\draw[|<->|] (0,-0.62) -- node[below, font=\scriptsize] {1.8 m} (1.8,-0.62);
+\draw[|<->|] (1.92,-0.5) -- node[right, font=\scriptsize] {1.0 m} (1.92,0.5);
+\draw[|<->|] (0,0.38) -- node[above, font=\scriptsize] {0.65 m} (0.65,0.38);
+\end{tikzpicture}
+\caption{Zonas de personas del collision monitor, vistas desde arriba y a escala. La posición prevista de una persona puede entrar en la zona de frenado antes que la propia persona.}
+\label{fig:zonas}
+\end{figure}
+
+Las dos zonas son de tipo \texttt{velocity\_polygon}: su forma depende de la velocidad del robot y solo existen mientras avanza. Cuando el robot está parado o gira sobre sí mismo, la zona de parada desaparece, así que puede girar para buscar otro hueco en lugar de quedarse bloqueado para siempre. Como la nube incluye las posiciones previstas, el robot empieza a frenar antes de que la persona se le cruce. La zona de aproximación que ya traía el TurtleBot~4 sigue funcionando, pero ahora solo mira al LiDAR.
+
+\subsubsection{Árbol de comportamiento}
+
+Cuando Nav2 no encuentra camino o el robot no avanza, el árbol de comportamiento por defecto ejecuta recuperaciones: girar sobre sí mismo y retroceder. Con personas alrededor, retroceder sin mirar es lo contrario de lo que se quiere. El árbol propio, \texttt{config/bt\_esperar\_personas.xml} (Figura~\ref{fig:bt}), mantiene la replanificación a 1~Hz del árbol original y sustituye las recuperaciones por esperas.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\footnotesize,
+    nodo/.style={draw, rounded corners=3pt, align=center, fill=gray!6, inner sep=3pt},
+    ctrl/.style={nodo, fill=blue!8, draw=blue!60!black},
+    nuevo/.style={nodo, fill=orange!15, draw=orange!80!black},
+    level 1/.style={sibling distance=8.4cm, level distance=1.3cm},
+    level 2/.style={sibling distance=4.4cm, level distance=1.3cm},
+    level 3/.style={sibling distance=3.6cm, level distance=1.3cm},
+    edge from parent/.style={draw, thick, black!60}
+]
+\node[ctrl] {RecoveryNode (30 intentos)}
+  child {node[ctrl] {PipelineSequence}
+    child {node[ctrl] {RateController 1~Hz}
+      child {node[ctrl] {RecoveryNode (1)}
+        child {node[nodo] {ComputePathToPose}}
+        child {node[nuevo] {Wait 1~s}}}}
+    child {node[ctrl] {RecoveryNode (1)}
+      child {node[nodo] {FollowPath}}
+      child {node[nodo] {Limpiar costmap local}}}}
+  child {node[ctrl] {ReactiveFallback}
+    child {node[nodo] {GoalUpdated}}
+    child {node[ctrl] {Sequence}
+      child {node[nodo] {Limpiar costmap local}}
+      child {node[nuevo] {Wait 3~s}}}};
+\end{tikzpicture}}
+\caption{Árbol de comportamiento \texttt{bt\_esperar\_personas.xml}. En naranja, las esperas que sustituyen a las recuperaciones por defecto de Nav2 (girar y retroceder).}
+\label{fig:bt}
+\end{figure}
+
+El funcionamiento es el siguiente:
+
+\begin{itemize}
+    \item Si no hay camino, por ejemplo porque un grupo de personas tapa el pasillo, espera 1~s y vuelve a planificar.
+    \item Si el controlador no consigue avanzar, por ejemplo porque el collision monitor lo tiene parado, limpia el costmap local, espera 3~s y lo vuelve a intentar.
+    \item Repite hasta 30 veces, unos 2 minutos, antes de dar la meta por perdida.
+\end{itemize}
+
+El costmap global no se limpia en las recuperaciones. Hacerlo borraría también los obstáculos que el robot ha descubierto, como el muro del escenario~2, y el planificador volvería a llevar al robot al mismo sitio. Con este árbol se cumple el comportamiento buscado: el robot rodea a las personas si hay hueco y, si la zona está tapada, se para hasta que se libera el paso.
+
+\subsubsection{Base de carga}
+
+El robot empieza cada sesión acoplado a su base de carga, y eso daba dos problemas. El primero, al salir: si se enviaba una meta estando acoplado, el robot intentaba avanzar contra la base y se quedaba enganchado. El nodo de órdenes, \texttt{go\_to} y el experimento comprueban ahora \texttt{/dock\_status} y lanzan la acción \texttt{undock} antes de navegar.
+
+El segundo, al volver: la base mide 10~cm de alto y el LiDAR pasa por encima, así que Nav2 no la veía y el robot chocaba con ella al llegar a \texttt{inicio}. \texttt{dock\_obstacle\_node} publica una vez por segundo en \texttt{/dock/cloud} una nube con la forma de la base, en su posición en el mapa, y la capa \texttt{dock\_layer} de los dos costmaps la marca como obstáculo permanente.
+
+\subsection{Herramientas de evaluación}
+\label{sec:evaluacion}
+
+\subsubsection{Evaluación del lenguaje natural}
+
+\texttt{config/nli\_eval.yaml} contiene 56 órdenes con su respuesta esperada (intención, destinos y marcas de evitar personas y de cargar). Cubren órdenes directas, varios destinos, errores de escritura, cargar, cancelar, órdenes ambiguas, lugares que no existen y seis paráfrasis que describen el lugar sin nombrarlo. La herramienta \texttt{nli\_eval} interpreta todas las órdenes con tres métodos (solo reglas, solo LLM y la combinación), compara cada resultado con el esperado y mide el tiempo por orden. Una orden cuenta como acierto si coinciden la intención y los destinos, en el mismo orden.
+
+\subsubsection{Experimento de evasión}
+
+El experimento lo ejecuta \texttt{experiment\_runner} con el sistema en marcha. Recorre la ruta \texttt{inicio} $\to$ \texttt{pasillo\_central} $\to$ \texttt{zona\_carga} $\to$ \texttt{pasillo\_izquierdo} $\to$ \texttt{inicio}, de unos 25~m por tramo, que corta los cruces de siete de los nueve operarios, en dos condiciones:
+
+\begin{itemize}
+    \item \texttt{con\_deteccion}: capa de personas, predicción y zonas de frenado y parada activas.
+    \item \texttt{solo\_lidar}: capa de personas y zonas desactivadas. El robot solo ve a las personas como obstáculos del LiDAR, sin margen, sin predicción y sin frenar por ellas.
+\end{itemize}
+
+En las dos condiciones los operarios están y se mueven igual, y YOLO sigue funcionando para poder medir distancias a las personas. Las condiciones se cambian con el servicio \texttt{set\_parameters}, sin relanzar nada. Antes de empezar, el script espera a que Nav2 esté activo (consultando el estado de \texttt{bt\_navigator}), a que AMCL publique la pose y a que YOLO publique personas. La Tabla~\ref{tab:metricas} define lo que se mide en cada tramo.
+
+\begin{table}[H]
+\centering
+\caption{Métricas del experimento, por tramo.}
+\label{tab:metricas}
+\small
+\begin{tabularx}{\textwidth}{l Y}
+\toprule
+Métrica & Definición \\
+\midrule
+Resultado & Conseguido, abortado por Nav2, fuera de tiempo (300~s simulados) o atascado (6 choques en el tramo) \\
+Tiempo y longitud & Tiempo simulado del tramo y distancia recorrida según la pose de Nav2 \\
+Distancia mínima a persona & Menor distancia entre el robot y una persona detectada por YOLO \\
+Paradas y frenadas & Veces que se activan las zonas PeopleStop y PeopleSlowdown, según \texttt{collision\_monitor\_state} \\
+Velocidad con persona delante & Velocidad media del robot (de \texttt{/odom}) en los instantes con una persona a menos de 1.5~m y dentro de $\pm 60^\circ$ de su dirección de avance \\
+Muestras con persona cerca & Número de esos instantes; mide cuánto tiempo pasa el robot con alguien cerca y delante \\
+Esperas & Recuperaciones del árbol de comportamiento \\
+Choques & Activaciones del parachoques de la Create~3 \\
+Error de AMCL & Distancia entre la pose de AMCL y la posición real del robot en Gazebo al acabar el tramo \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+En una de las pruebas, el robot se atascó contra un obstáculo, AMCL perdió la posición y el experimento se detuvo a mitad de la ejecución. Desde entonces el script es robusto ante incidentes aislados:
+
+\begin{itemize}
+    \item Si un tramo falla, lee la posición real del robot en Gazebo (\texttt{gz model}) y la guarda junto a la de AMCL. Después coloca el robot en el destino de ese tramo (servicio \texttt{set\_pose} de Gazebo), reinicia AMCL con \texttt{/initialpose}, limpia los costmaps y sigue con el siguiente tramo. El tramo cuenta como fallo.
+    \item Al terminar cada tramo, compara la pose de AMCL con la real. Si se ha desviado más de 0.5~m, la corrige antes del siguiente tramo.
+\end{itemize}
+
+Todo queda registrado en el CSV, en las columnas \texttt{error\_amcl\_m}, \texttt{recolocado} y \texttt{pos\_real}. Por separado, \texttt{metrics\_node} guarda una fila con métricas parecidas por cada meta dada a mano durante la demostración.

@@ -1,0 +1,74 @@
+% Anexo: ejecución del sistema
+\section{Ejecución del sistema}
+\label{sec:ejecucion}
+
+El código, la configuración, los mundos, el mapa, los resultados y esta memoria están en el repositorio \url{https://github.com/alp121-ua/Proyecto-Final-Robotica-Inteligente}. Su \texttt{README.md} recoge las mismas instrucciones con más detalle.
+
+\subsection{Instalación}
+
+El repositorio se clona en la carpeta \texttt{\textasciitilde/ros2\_ws/src} del anfitrión, que está montada en el contenedor, y se instala todo con un script que se ejecuta una sola vez:
+
+\begin{lstlisting}[language=bash, caption={Instalación desde el anfitrión.}]
+cd ~/ros2_ws/src
+git clone https://github.com/alp121-ua/Proyecto-Final-Robotica-Inteligente.git robotica_inteligente
+docker start robotica_inteligente_grado
+docker exec -u root robotica_inteligente_grado \
+    bash /home/developer/ros2_ws/src/robotica_inteligente/scripts/instalar_dependencias.sh
+\end{lstlisting}
+
+El script instala YOLOv8 (\texttt{ultralytics}, con \texttt{numpy<2} para no romper el de ROS), elimina el \texttt{setuptools} instalado con pip, que rompe \texttt{colcon build --symlink-install}, instala Ollama, descarga el modelo \texttt{qwen2.5:3b} (unos 2~GB) y compila el paquete. Se puede repetir sin problema. La primera ejecución necesita conexión a internet, porque Gazebo descarga los modelos del almacén y YOLOv8 sus pesos.
+
+\subsection{Ejecución}
+
+Cada terminal se abre dentro del contenedor con:
+
+\begin{lstlisting}[language=bash, numbers=none]
+docker exec -it --user developer robotica_inteligente_grado bash
+\end{lstlisting}
+
+La Tabla~\ref{tab:terminales} recoge los comandos de cada terminal.
+
+\begin{table}[H]
+\centering
+\caption{Comandos de ejecución.}
+\label{tab:terminales}
+\small
+\begin{tabularx}{\textwidth}{c >{\raggedright\arraybackslash}p{7.6cm} Y}
+\toprule
+Terminal & Comando & Qué hace \\
+\midrule
+1 & \texttt{ros2 launch robotica\_inteligente\newline demo.launch.py} & Gazebo con el escenario 3, robot, AMCL, Nav2, base de carga, RViz, YOLOv8 y métricas \\
+2 & \texttt{ros2 run robotica\_inteligente nli\_parser\_node} & Consola de órdenes en lenguaje natural \\
+2 & \texttt{ros2 run robotica\_inteligente experimentos} & Experimento de evasión (no a la vez que el nodo de órdenes) \\
+2 & \texttt{ros2 run robotica\_inteligente nli\_eval --llm} & Evaluación de la interpretación (no necesita la simulación) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Algunos ejemplos de órdenes:
+
+\begin{lstlisting}[numbers=none, caption={Órdenes de ejemplo en la consola.}]
+robot> lugares
+robot> ve al pasillo central
+robot> pásate por la zona de carga, luego por la cafetería y vuelve a cargar
+robot> ve al sitio donde los operarios se toman el café
+robot> dónde estás
+robot> para
+\end{lstlisting}
+
+La terminal 1 admite varios argumentos. Con \texttt{gui:=false} no se abre la ventana de Gazebo y todo se sigue en RViz; con \texttt{rtf:=0.5} la simulación va al 50\,\% del tiempo real; con \texttt{escenario:=escenario1} o \texttt{escenario2} se cargan los otros mundos, y con \texttt{people\_layer:=false} se lanza sin las medidas para personas. Para los experimentos se recomienda \texttt{gui:=false rtf:=0.5}.
+
+\subsection{Reproducción de los resultados}
+
+Con la terminal 1 en marcha, cada experimento es un único comando en la terminal 2. Los resultados se guardan en \texttt{\textasciitilde/ros2\_ws/metricas/}.
+
+\begin{lstlisting}[language=bash, caption={Reproducción de los experimentos.}]
+# Terminal 1
+ros2 launch robotica_inteligente demo.launch.py gui:=false rtf:=0.5
+# Terminal 2: experimento de evasión (2 repeticiones por defecto)
+ros2 run robotica_inteligente experimentos --ros-args -p repeticiones:=3
+# Evaluación del lenguaje natural
+ros2 run robotica_inteligente nli_eval --llm --salida ~/ros2_ws/metricas
+\end{lstlisting}
+
+Los tests de la lógica sin ROS se ejecutan con \texttt{python3 -m pytest test} desde la raíz del paquete, y las figuras de esta memoria que no son capturas se regeneran con \texttt{python3 informe/scripts/generar\_figuras.py}.

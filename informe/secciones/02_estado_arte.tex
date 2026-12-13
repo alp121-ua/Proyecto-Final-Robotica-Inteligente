@@ -1,0 +1,47 @@
+% Estado del arte
+\section{Estado del arte}
+\label{sec:estado_arte}
+
+El proyecto combina tres líneas de trabajo: la navegación autónoma en ROS~2, la navegación en presencia de personas y la interpretación de órdenes en lenguaje natural. Esta sección resume lo que se ha usado de cada una y en qué se diferencia el enfoque elegido.
+
+\subsection{Navegación autónoma en ROS 2}
+
+ROS~2 rediseñó ROS sobre DDS para dar soporte a sistemas en producción, con nodos de ciclo de vida, calidad de servicio configurable y tiempo real~\cite{macenski2022ros2}. Su pila de navegación, Nav2, organiza la tarea de ir a un punto en servidores independientes coordinados por un árbol de comportamiento~\cite{macenski2020marathon}. Cada servidor carga sus algoritmos como plugins, así que se puede cambiar el planificador, el controlador o las recuperaciones sin tocar el resto. Macenski et~al.~\cite{macenski2023desks} comparan los algoritmos disponibles y dan recomendaciones de uso para cada tipo de robot.
+
+La localización sobre un mapa conocido se hace con AMCL, una implementación de la localización Monte Carlo~\cite{fox1999mcl}. Cada partícula es una hipótesis de pose; se mueven con la odometría y se pesan según lo bien que el láser encaja con el mapa. AMCL adapta además el número de partículas a la incertidumbre con KLD-sampling~\cite{fox2003kld}. Los fundamentos de estos métodos probabilísticos están recogidos en~\cite{thrun2005probabilistic}.
+
+La planificación global usa NavFn, que calcula un campo de potencial sobre la rejilla de costes y desciende por su gradiente hasta el destino~\cite{konolige2000gradient}. El seguimiento local usa MPPI (\textit{Model Predictive Path Integral}), un control predictivo por muestreo: simula cientos o miles de trayectorias con perturbaciones aleatorias de la velocidad, las puntúa con una función de coste y aplica la media ponderada de las mejores~\cite{williams2017mppi}. Al ser un método por muestreo, admite costes no convexos, como los que aparecen al tener personas cerca.
+
+Los planificadores trabajan sobre mapas de costes. Lu, Hershberger y Smart~\cite{lu2014layered} propusieron separar ese mapa en capas, cada una responsable de un tipo de información: el mapa estático, los obstáculos detectados por los sensores, la inflación alrededor de ellos o cualquier capa propia. Esta organización es la que permite añadir en este proyecto una capa de personas y otra de la base de carga sin modificar las demás.
+
+Por último, Nav2 describe la lógica de navegación con árboles de comportamiento~\cite{colledanchise2018bt}. Un árbol combina acciones (planificar, seguir el camino, esperar) con nodos de control que deciden el orden y qué hacer cuando algo falla. Cambiar el comportamiento ante un fallo, como se hace en este proyecto, consiste en editar el árbol en XML.
+
+\subsection{Navegación en presencia de personas}
+
+La navegación consciente de las personas busca que el robot llegue a su destino sin que su movimiento resulte molesto o peligroso para quienes le rodean. Kruse et~al.~\cite{kruse2013survey} clasifican los trabajos del área según tres criterios: comodidad, naturalidad del movimiento y respeto de normas sociales. Uno de los recursos más usados para la comodidad es mantener una distancia mínima inspirada en la proxémica de Hall~\cite{hall1966hidden}, que distingue zonas íntimas, personales y sociales alrededor de cada persona.
+
+En la práctica, muchas implementaciones sobre ROS trasladan esa distancia al mapa de costes. Lu y Smart~\cite{lu2013efficient} modificaron los costes de navegación alrededor de las personas y añadieron señales del robot hacia ellas; en un estudio con usuarios, el robot y las personas se cruzaron en los pasillos de forma más eficiente. Mavrogiannis et~al.~\cite{mavrogiannis2023challenges} revisan los retos abiertos del área y destacan dos que afectan directamente a este proyecto: la predicción del movimiento de las personas y la dificultad de evaluar los sistemas cuando las personas simuladas no reaccionan al robot.
+
+\subsection{Detección y seguimiento de personas}
+
+La detección de personas en imagen se apoya hoy en detectores de una sola etapa. YOLO planteó la detección como una única regresión sobre la imagen completa, lo que permite trabajar en tiempo real~\cite{redmon2016yolo}. YOLOv8 es una versión posterior de Ultralytics con una cabeza de detección sin anclas y modelos de varios tamaños~\cite{jocher2023yolov8}. Los modelos preentrenados en COCO~\cite{lin2014coco} detectan la clase \texttt{person} sin necesidad de reentrenar.
+
+Para navegar no basta con el recuadro en la imagen: hay que saber dónde está la persona en el mapa. Con una cámara RGB-D, la profundidad de los píxeles del recuadro y el modelo de cámara estenopeica permiten proyectar la detección a 3D. Después, las transformaciones del robot llevan el punto al marco del mapa. Seguir a cada persona entre imágenes permite además estimar su velocidad y extrapolar su trayectoria, que es el tipo de predicción a corto plazo que señalan Mavrogiannis et~al.~\cite{mavrogiannis2023challenges}.
+
+\subsection{Lenguaje natural para robots}
+
+Los primeros sistemas que interpretaban órdenes de navegación aprendían la relación entre las palabras y los elementos del entorno a partir de corpus anotados. Tellex et~al.~\cite{tellex2011understanding} modelaron las órdenes como estructuras jerárquicas y las enlazaron con objetos, lugares y trayectorias de un robot montacargas.
+
+Los modelos de lenguaje grandes (LLM) cambiaron el enfoque. SayCan~\cite{ahn2022saycan} usa un LLM para proponer el siguiente paso de una tarea y lo combina con una estimación de qué habilidades del robot son viables en ese momento. Code as Policies~\cite{liang2023code} pide al LLM que escriba directamente el código que llama a las primitivas del robot. LM-Nav~\cite{shah2022lmnav} extrae de la instrucción los puntos de referencia y los localiza con un modelo de visión y lenguaje. En los tres casos, el LLM aporta conocimiento general, pero su salida se limita a lo que el robot sabe hacer.
+
+Estos sistemas usan modelos grandes en servidores externos. Los modelos abiertos pequeños, como la familia Qwen2.5 con versiones de 0.5 a 72 mil millones de parámetros~\cite{qwen2024qwen25}, permiten ejecutar el LLM en local, en el mismo equipo que el robot. A cambio, se equivocan más. Una forma de acotar sus respuestas es la generación guiada: en cada paso solo se permiten los tokens compatibles con una gramática o un esquema JSON~\cite{willard2023guided}. Ollama~\cite{ollama}, el servidor usado en este proyecto, ofrece esta restricción mediante un esquema en la propia petición.
+
+\subsection{Aportación de este trabajo}
+
+El proyecto no propone algoritmos nuevos de navegación ni de detección. Su aportación está en integrar las tres líneas anteriores en un sistema completo sobre la pila estándar de ROS~2, con las siguientes decisiones:
+
+\begin{itemize}
+    \item Un LLM local de 3 mil millones de parámetros que interpreta las órdenes con salida restringida a los lugares del mapa, verificado por un parser de reglas que corrige sus errores y lo sustituye si no responde.
+    \item Las personas detectadas, junto con sus posiciones previstas, se publican como nube de puntos y se integran en Nav2 solo con configuración: una capa de costes, dos zonas del collision monitor y un árbol de comportamiento.
+    \item Un experimento automático que compara la navegación con y sin estas medidas, con los mismos peatones y sin relanzar el sistema.
+\end{itemize}

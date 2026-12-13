@@ -14,7 +14,7 @@ from launch_ros.actions import Node
 def generate_launch_description():
     lc = LaunchConfiguration
     return LaunchDescription([
-        DeclareLaunchArgument('model', default_value='yolov8n.pt',
+        DeclareLaunchArgument('yolo_model', default_value='yolov8n.pt',
                               description='Pesos de YOLOv8 (se descargan la primera vez)'),
         DeclareLaunchArgument('device', default_value='auto',
                               description="auto, cpu o cuda:0"),
@@ -29,7 +29,7 @@ def generate_launch_description():
              name='dynamic_obstacle_node', output='screen',
              parameters=[{
                  'use_sim_time': True,
-                 'model': lc('model'),
+                 'model': lc('yolo_model'),
                  'device': lc('device'),
                  'confidence': lc('confidence'),
                  'person_radius': lc('person_radius'),

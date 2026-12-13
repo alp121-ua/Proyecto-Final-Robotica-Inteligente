@@ -1,0 +1,25 @@
+% Conclusiones y trabajo futuro
+\section{Conclusiones y trabajo futuro}
+\label{sec:conclusiones}
+
+En este proyecto se ha construido un sistema completo sobre ROS~2 en el que un TurtleBot~4 recibe órdenes en lenguaje natural y navega por un almacén con operarios, reaccionando a ellos. Todo funciona dentro del contenedor de la asignatura, se arranca con dos terminales y se evalúa con dos herramientas que generan sus propias tablas.
+
+La decisión con más impacto en la interpretación ha sido combinar el LLM con las reglas. Por separado, las reglas aciertan el 89.3\,\% de las órdenes y el LLM, el 91.1\,\%, y cada uno falla donde el otro acierta: las reglas no entienden ninguna paráfrasis y el modelo de 3B confunde lugares parecidos y la palabra ``cargar''. Juntos llegan al 98.2\,\% y aciertan todas las paráfrasis, con unos 0.4~s por orden. Restringir la salida del LLM con un esquema JSON en el que los destinos solo pueden ser lugares del mapa ha sido igual de importante: el modelo no puede inventarse un destino, y eso hace viable usar un modelo pequeño que cabe en la misma GPU que la simulación.
+
+En la navegación, el resultado más claro es que la detección de personas cambia el comportamiento del robot sin hacerlo más lento. Con y sin detección se completan todos los tramos sin choques, porque el LiDAR ya veía a las personas como obstáculos. Pero solo con detección el robot reacciona a ellas: 15 paradas y 46 frenadas en el experimento principal frente a ninguna, casi cuatro veces menos tiempo con alguien cerca y delante, y una velocidad un 12\,\% menor cuando eso ocurre. El coste es de 1.9~s por tramo de media, concentrado en el tramo del pasillo central, el que más cruces tiene.
+
+Que todo esto se haya conseguido sin tocar el código de Nav2 confirma la utilidad de su diseño modular. La capa de personas, la de la base de carga, las zonas del collision monitor y el árbol de comportamiento son configuración: tres ficheros del paquete que se añaden a los parámetros del TurtleBot~4 al lanzar. La predicción de trayectoria ha resultado imprescindible: con operarios más rápidos que el robot, marcar solo la posición actual hacía que el robot reaccionara cuando la persona ya estaba encima.
+
+Por último, el experimento ha mostrado que la métrica más evidente puede no servir para comparar. La distancia mínima a una persona no distingue las dos condiciones, porque los actores de Gazebo caminan hacia el robot aunque esté parado. Las reacciones y la velocidad con una persona delante miden lo que hace el propio robot, y son las que muestran la diferencia.
+
+\subsection{Trabajo futuro}
+
+Las líneas que se consideran más útiles para continuar el trabajo son las siguientes:
+
+\begin{itemize}
+    \item \textbf{Peatones reactivos.} Sustituir los actores de trayectoria fija por peatones que esquiven al robot, por ejemplo con un modelo de fuerzas sociales, para poder medir la comodidad de las personas y una distancia mínima con sentido.
+    \item \textbf{Más repeticiones y escenarios.} Repetir el experimento con más tramos y con distintas densidades de operarios para obtener intervalos de confianza y ver a partir de qué densidad el robot pasa más tiempo esperando que avanzando.
+    \item \textbf{Mejor predicción.} Sustituir la extrapolación en línea recta por un modelo que tenga en cuenta los pasillos y las paradas de los operarios.
+    \item \textbf{Rechazo de lugares desconocidos.} Añadir una comprobación de que la orden menciona algún elemento relacionado con el lugar elegido por el LLM, para rechazar casos como ``ve a la cocina''.
+    \item \textbf{Robot real.} Probar el sistema en un TurtleBot~4 físico, ajustando el rango de la cámara, el tamaño de las zonas y la capa de personas a la profundidad real.
+\end{itemize}

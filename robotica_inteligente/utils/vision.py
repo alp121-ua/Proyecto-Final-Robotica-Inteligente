@@ -116,6 +116,23 @@ def people_cloud_points(centers, radius, clear_range, hfov, ring_step=0.08,
     return np.asarray(pts, dtype=np.float32).reshape(-1, 3)
 
 
+def far_clear_points(radius, step_deg=0.15):
+    """Anillo de 360º de puntos a `radius` m en el plano horizontal de la cámara.
+
+    Solo sirve para limpiar la capa de personas del costmap global a partir de
+    6 m (raytrace_min_range en config/people_layer.yaml): allí la cámara ya no
+    marca a nadie, así que cualquier marca es de una persona que ya se fue.
+    Con 0.15º entre rayos, a 15 m quedan a 3.9 cm, menos que una celda de 5 cm,
+    y no quedan restos entre rayo y rayo.
+    """
+    n = int(round(360.0 / step_deg))
+    a = np.radians(np.arange(n) * step_deg)
+    pts = np.zeros((n, 3), dtype=np.float32)
+    pts[:, 0] = radius * np.sin(a)
+    pts[:, 2] = radius * np.cos(a)
+    return pts
+
+
 def quat_to_matrix(x, y, z, w):
     n = x * x + y * y + z * z + w * w
     s = 2.0 / n if n > 0 else 0.0

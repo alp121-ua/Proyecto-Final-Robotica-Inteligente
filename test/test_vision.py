@@ -54,3 +54,13 @@ def test_optical_to_body_rotation():
     assert np.allclose(R @ [1, 0, 0], [0, -1, 0], atol=1e-9)  # X óptico = derecha
     p = transform_point([0, 0, 2.0], [1.0, 2.0, 0.3], qx)
     assert np.allclose(p, [3.0, 2.0, 0.3], atol=1e-9)
+
+
+def test_far_clear_points():
+    from robotica_inteligente.utils.vision import far_clear_points
+    pts = far_clear_points(15.0)
+    assert pts.shape == (2400, 3)
+    r = np.hypot(pts[:, 0], pts[:, 2])
+    assert np.allclose(r, 15.0, atol=1e-3) and np.allclose(pts[:, 1], 0.0)
+    # rayos contiguos a menos de una celda (5 cm) en el extremo
+    assert 15.0 * np.radians(0.15) < 0.05
