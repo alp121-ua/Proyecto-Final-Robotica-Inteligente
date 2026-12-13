@@ -247,7 +247,9 @@
       https://fuel.gazebosim.org/1.0/OpenRobotics/models/MaleVisitorOnPhone
       </uri>
       <name>Person 1 - Standing</name>
-      <pose>1 -1 0 0 0 1.57</pose>
+      <!-- Movido desde (1, -1): estaba a 1.4 m de la base de carga y el robot
+           se quedaba atascado entre ambos al salir. -->
+      <pose>-4.5 2.5 0 0 0 1.57</pose>
     </include>
 
     <include>

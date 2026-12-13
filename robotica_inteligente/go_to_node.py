@@ -1,41 +1,48 @@
 #!/usr/bin/env python3
-import math
-import os
+"""Navegación por nombre de lugar (sin lenguaje natural).
+
+Uso: ros2 run robotica_inteligente go_to pasillo_central zona_carga inicio
+Acepta también los alias del semantic_map ("zona de carga" entre comillas).
+"""
 import sys
 
 import rclpy
-import yaml
-from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped
-from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
+from nav2_simple_commander.robot_navigator import TaskResult
+from rclpy.utilities import remove_ros_args
+from turtlebot4_navigation.turtlebot4_navigator import TurtleBot4Navigator
+
+from robotica_inteligente.utils.nlu import CommandParser
+from robotica_inteligente.utils.semantic_map import (load_semantic_map,
+                                                     yaw_to_quaternion)
 
 
 def load_locations():
-    path = os.path.join(
-        get_package_share_directory('robotica_inteligente'),
-        'config', 'semantic_map.yaml')
-    with open(path) as f:
-        data = yaml.safe_load(f)
-    return data.get('frame_id', 'map'), data['locations']
+    frame, locations = load_semantic_map()
+    return frame, locations
 
 
 def make_pose(frame, loc):
     pose = PoseStamped()
     pose.header.frame_id = frame
     pose.header.stamp = rclpy.time.Time().to_msg()
-    pose.pose.position.x = float(loc['x'])
-    pose.pose.position.y = float(loc['y'])
-    yaw = float(loc.get('yaw', 0.0))
-    pose.pose.orientation.z = math.sin(yaw / 2.0)
-    pose.pose.orientation.w = math.cos(yaw / 2.0)
+    pose.pose.position.x = loc.x
+    pose.pose.position.y = loc.y
+    pose.pose.orientation.z, pose.pose.orientation.w = yaw_to_quaternion(loc.yaw)
     return pose
 
 
 def main(args=None):
     rclpy.init(args=args)
     frame, locations = load_locations()
-    names = [a for a in sys.argv[1:] if not a.startswith('-') and ':=' not in a
-             and a != 'use_sim_time:=true']
+    args_ = remove_ros_args(sys.argv)[1:]
+    parser = CommandParser(locations)
+    names = []
+    for a in args_:
+        if a in locations:
+            names.append(a)
+        else:  # alias ("zona de carga", "base"...)
+            names.extend(parser.parse(a).destinations or [a])
 
     if not names:
         print('Uso: ros2 run robotica_inteligente go_to <lugar> [<lugar> ...]')
@@ -43,8 +50,11 @@ def main(args=None):
         rclpy.shutdown()
         return
 
-    nav = BasicNavigator()
+    nav = TurtleBot4Navigator()
     nav.waitUntilNav2Active()
+    # El robot aparece acoplado mirando a la base: sin desacoplar, choca con ella
+    if nav.getDockedStatus():
+        nav.undock()
 
     for name in names:
         if name not in locations:

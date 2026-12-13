@@ -1,0 +1,20 @@
+# Experimento de evitación de peatones (ros2 run robotica_inteligente experimentos).
+# Se recorre la misma ruta con y sin las medidas para personas (capa del
+# costmap + zonas de frenado/parada del collision monitor) y se comparan.
+# La percepción (YOLO) sigue funcionando en ambas condiciones: así se puede
+# medir a qué distancia pasa el robot de las personas aunque no las evite.
+
+# Ruta: cada tramo va del destino anterior al siguiente. Empieza en "inicio".
+ruta: [pasillo_central, zona_carga, pasillo_izquierdo, inicio]
+
+repeticiones: 2
+
+# Los peatones están y se mueven en las dos condiciones. Lo que cambia es lo
+# que hace el ROBOT con ellos:
+condiciones:
+  con_deteccion: true   # YOLO + capa de personas + frenar/parar ante personas
+  solo_lidar: false     # las personas son obstáculos más para el LiDAR, sin nada especial
+
+# Si un tramo no acaba en este tiempo se cancela y cuenta como fallo.
+# Segundos de SIMULACIÓN (el robot tarda ~100-130 s simulados por tramo).
+timeout_tramo: 300

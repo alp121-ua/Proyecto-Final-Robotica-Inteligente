@@ -1,0 +1,170 @@
+# Capa de personas para los costmaps de Nav2.
+# simulation_nav2.launch.py la inyecta en el nav2.yaml instalado del
+# TurtleBot 4 (ver robotica_inteligente/utils/params.py).
+#
+# dynamic_obstacle_node publica /people/cloud (PointCloud2 en el frame óptico
+# de la cámara) con:
+#   - un disco de radio `person_radius` alrededor de cada persona -> marca
+#   - un abanico de puntos a 6 m en todo el FOV de la cámara      -> solo limpia
+#     (está más lejos que obstacle_max_range, así que no marca)
+# Además, el LiDAR (/scan) limpia la capa en 360º para que no queden
+# "fantasmas" de personas que ya se han ido.
+layer_name: people_layer
+
+local_layer:
+  plugin: "nav2_costmap_2d::ObstacleLayer"
+  enabled: true
+  footprint_clearing_enabled: true
+  combination_method: 1          # máximo con lo que haya debajo
+  observation_sources: "people scan_clearing"
+  people:
+    topic: /people/cloud
+    data_type: "PointCloud2"
+    marking: true
+    clearing: true
+    min_obstacle_height: -0.5
+    max_obstacle_height: 2.5
+    obstacle_min_range: 0.0
+    obstacle_max_range: 5.5
+    raytrace_min_range: 0.0
+    raytrace_max_range: 6.0
+    observation_persistence: 0.0
+    expected_update_rate: 0.0
+  scan_clearing:
+    topic: /scan
+    data_type: "LaserScan"
+    marking: false
+    clearing: true
+    raytrace_min_range: 0.0
+    raytrace_max_range: 6.0
+    obstacle_max_range: 6.0
+
+global_layer:
+  plugin: "nav2_costmap_2d::ObstacleLayer"
+  enabled: true
+  footprint_clearing_enabled: true
+  combination_method: 1
+  observation_sources: "people scan_clearing"
+  people:
+    topic: /people/cloud
+    data_type: "PointCloud2"
+    marking: true
+    clearing: true
+    min_obstacle_height: -0.5
+    max_obstacle_height: 2.5
+    obstacle_min_range: 0.0
+    obstacle_max_range: 5.5
+    raytrace_min_range: 0.0
+    raytrace_max_range: 6.0
+    observation_persistence: 0.0
+    expected_update_rate: 0.0
+  scan_clearing:
+    topic: /scan
+    data_type: "LaserScan"
+    marking: false
+    clearing: true
+    raytrace_min_range: 0.0
+    raytrace_max_range: 6.0
+    obstacle_max_range: 6.0
+
+# Ajustes sobre el nav2.yaml del TurtleBot 4 (se aplican con o sin capa).
+overrides:
+  local_costmap:
+    local_costmap:
+      ros__parameters:
+        # 3x3 m (valor del TB4) deja al peatón fuera del costmap local hasta
+        # que está casi encima; con 5x5 el MPPI lo ve con ~2.5 m de margen.
+        width: 5
+        height: 5
+  global_costmap:
+    global_costmap:
+      ros__parameters:
+        # El planificador global replanifica a 1 Hz; con el costmap a 1 Hz
+        # la capa de personas llega tarde.
+        update_frequency: 3.0
+        publish_frequency: 2.0
+  collision_monitor:
+    ros__parameters:
+      # Con true, por cada cmd_vel (20 Hz) y cada fuente espera hasta
+      # transform_tolerance a que llegue la TF de "ahora". Con el PC cargado la
+      # TF va por detrás, cada callback se bloquea, el nodo deja de responder
+      # al gestor de Nav2 durante 4 s y este apaga toda la navegación
+      # ("CRITICAL FAILURE: SERVER collision_monitor IS DOWN"). Con false usa
+      # la última TF disponible; a 0.26 m/s el error es de pocos centímetros.
+      base_shift_correction: false
+
+# Collision monitor de Nav2: frena y para si hay una persona DELANTE del robot.
+# Se usa un velocity_polygon: la zona solo existe cuando el robot avanza, así
+# que parado o girando sobre sí mismo no se bloquea y puede buscar otro hueco.
+# Las personas llegan de /people/cloud: un disco de 0.40 m donde está cada
+# persona y discos de 0.30 m por donde va a pasar en los próximos 1.5 s (si se
+# mueve), así que el robot frena antes de que alguien le cruce por delante.
+# El abanico de limpieza está a 6 m y nunca cae dentro.
+# source_timeout: 0.0 -> si la percepción no está lanzada, el robot no se
+# queda bloqueado (Nav2 para el robot si una fuente con timeout deja de llegar).
+collision_monitor:
+  source:
+    type: "pointcloud"
+    topic: "/people/cloud"
+    min_height: -0.5
+    max_height: 2.5
+    source_timeout: 0.0
+    enabled: true
+  polygons:
+    PeopleStop:
+      type: "velocity_polygon"
+      action_type: "stop"
+      min_points: 3
+      visualize: true
+      polygon_pub_topic: "people_stop_zone"
+      enabled: true
+      sources_names: ["people"]
+      holonomic: false
+      velocity_polygons: ["avanzando", "parado_o_girando", "retrocediendo"]
+      avanzando:
+        points: "[[0.65, 0.28], [0.65, -0.28], [0.0, -0.28], [0.0, 0.28]]"
+        linear_min: 0.03
+        linear_max: 2.0
+        theta_min: -10.0
+        theta_max: 10.0
+      parado_o_girando:   # zona mínima: no bloquea nunca
+        points: "[[0.01, 0.01], [0.01, -0.01], [0.0, -0.01], [0.0, 0.01]]"
+        linear_min: -0.03
+        linear_max: 0.03
+        theta_min: -10.0
+        theta_max: 10.0
+      retrocediendo:
+        points: "[[0.01, 0.01], [0.01, -0.01], [0.0, -0.01], [0.0, 0.01]]"
+        linear_min: -2.0
+        linear_max: -0.03
+        theta_min: -10.0
+        theta_max: 10.0
+    PeopleSlowdown:
+      type: "velocity_polygon"
+      action_type: "slowdown"
+      slowdown_ratio: 0.4
+      min_points: 3
+      visualize: true
+      polygon_pub_topic: "people_slowdown_zone"
+      enabled: true
+      sources_names: ["people"]
+      holonomic: false
+      velocity_polygons: ["avanzando", "parado_o_girando", "retrocediendo"]
+      avanzando:
+        points: "[[1.8, 0.5], [1.8, -0.5], [0.0, -0.5], [0.0, 0.5]]"
+        linear_min: 0.03
+        linear_max: 2.0
+        theta_min: -10.0
+        theta_max: 10.0
+      parado_o_girando:
+        points: "[[0.01, 0.01], [0.01, -0.01], [0.0, -0.01], [0.0, 0.01]]"
+        linear_min: -0.03
+        linear_max: 0.03
+        theta_min: -10.0
+        theta_max: 10.0
+      retrocediendo:
+        points: "[[0.01, 0.01], [0.01, -0.01], [0.0, -0.01], [0.0, 0.01]]"
+        linear_min: -2.0
+        linear_max: -0.03
+        theta_min: -10.0
+        theta_max: 10.0

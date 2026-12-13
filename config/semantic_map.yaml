@@ -1,5 +1,58 @@
+# Mapa semántico: nombre de lugar -> pose (x, y, yaw) en el frame del mapa.
+# Coordenadas en metros sobre maps/mapa_laboratorio.yaml (warehouse).
+# Todas las poses están en celda libre y son alcanzables desde "inicio"
+# (comprobado sobre el .pgm con 0.30 m de margen a obstáculos).
+# `aliases`: formas en que el usuario puede referirse al lugar (sin tildes
+# ni mayúsculas, el parser normaliza el texto).
 frame_id: map
 locations:
-  inicio:             {x: 0.0,   y: 0.0,    yaw: 0.0}
-  pasillo_central:    {x: 1.75,  y: -19.75, yaw: -1.57}
-  pasillo_izquierdo:  {x: -1.36, y: 13.48,  yaw: 1.57}
+  inicio:
+    # Delante de la base de carga, mirando hacia ella. No es (0, 0): ahí está
+    # el robot acoplado y Nav2 chocaría con la base al intentar llegar.
+    x: -0.7
+    y: 0.0
+    yaw: 0.0
+    aliases: [origen, base, casa, punto de partida, salida, dock, estacion de carga]
+    descripcion: Delante de la estacion de carga.
+
+  pasillo_central:
+    x: 1.75
+    y: -19.75
+    yaw: -1.57
+    aliases: [pasillo principal, pasillo del medio, pasillo de abajo, pasillo sur]
+    descripcion: Pasillo entre las estanterias grandes. Escenario 1 cruza aqui un peaton.
+
+  pasillo_izquierdo:
+    x: -1.36
+    y: 13.48
+    yaw: 1.57
+    aliases: [pasillo de arriba, pasillo norte, pasillo superior]
+    descripcion: Pasillo entre las dos estanterias horizontales. Escenario 2 corta su entrada oeste.
+
+  zona_descanso:
+    x: -12.5
+    y: 9.5
+    yaw: 1.57
+    aliases: [zona de descanso, sala de descanso, cafeteria, mesa, zona de las sillas]
+    descripcion: Zona con mesa y sillas al oeste.
+
+  zona_carga:
+    x: 11.0
+    y: -8.0
+    yaw: 0.0
+    aliases: [zona de carga, zona de almacenamiento, zona de descarga, carga y descarga, muelle]
+    descripcion: Zona abierta al este, junto a las estanterias pequenas.
+
+  zona_norte:
+    x: 5.0
+    y: 22.0
+    yaw: 0.0
+    aliases: [zona norte, fondo del almacen, parte de arriba, final del almacen]
+    descripcion: Franja libre al norte de la estanteria superior.
+
+  pasillo_oeste:
+    x: -12.0
+    y: -13.0
+    yaw: -1.57
+    aliases: [pasillo oeste, pasillo izquierdo de abajo, lateral oeste]
+    descripcion: Pasillo junto a la pared oeste, zona sur.

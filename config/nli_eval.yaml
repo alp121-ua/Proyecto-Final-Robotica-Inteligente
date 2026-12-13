@@ -1,0 +1,72 @@
+# Conjunto de evaluación del parser NLI (métrica 1 del README).
+# Ejecutar: ros2 run robotica_inteligente nli_eval
+#   (o fuera de ROS: python3 -m robotica_inteligente.nli_eval)
+# Cada caso: texto, intención esperada y destinos esperados (en orden).
+casos:
+  # --- navegación directa
+  - {texto: "Ve al pasillo central", intent: navegar, destinos: [pasillo_central]}
+  - {texto: "Dirígete al pasillo principal esquivando a la gente", intent: navegar, destinos: [pasillo_central], evitar: true}
+  - {texto: "Ve a la zona de almacenamiento", intent: navegar, destinos: [zona_carga]}
+  - {texto: "llévame a la zona de carga por favor", intent: navegar, destinos: [zona_carga]}
+  - {texto: "Navega hasta el pasillo izquierdo", intent: navegar, destinos: [pasillo_izquierdo]}
+  - {texto: "vete al pasillo de arriba", intent: navegar, destinos: [pasillo_izquierdo]}
+  - {texto: "Acércate a la cafetería", intent: navegar, destinos: [zona_descanso]}
+  - {texto: "ve a la zona de descanso", intent: navegar, destinos: [zona_descanso]}
+  - {texto: "Ve al fondo del almacén", intent: navegar, destinos: [zona_norte]}
+  - {texto: "muévete a la zona norte", intent: navegar, destinos: [zona_norte]}
+  - {texto: "ve al pasillo oeste", intent: navegar, destinos: [pasillo_oeste]}
+  - {texto: "ve al pasillo izquierdo de abajo", intent: navegar, destinos: [pasillo_oeste]}
+  - {texto: "PASILLO_CENTRAL", intent: navegar, destinos: [pasillo_central]}
+  # --- volver
+  - {texto: "Vuelve a la base", intent: navegar, destinos: [inicio]}
+  - {texto: "regresa al punto de partida", intent: navegar, destinos: [inicio]}
+  - {texto: "vuelve", intent: navegar, destinos: [inicio]}
+  - {texto: "vuelve a casa", intent: navegar, destinos: [inicio]}
+  # --- varios destinos
+  - {texto: "Ve a la zona de carga y luego vuelve a la base", intent: navegar, destinos: [zona_carga, inicio]}
+  - {texto: "pasa por el pasillo central, después por la zona de carga y termina en la zona norte", intent: navegar, destinos: [pasillo_central, zona_carga, zona_norte]}
+  - {texto: "primero a la cafetería y después al pasillo de arriba", intent: navegar, destinos: [zona_descanso, pasillo_izquierdo]}
+  # --- erratas / informal
+  - {texto: "ve al pasilo centrall", intent: navegar, destinos: [pasillo_central]}
+  - {texto: "ve a la zona de crga", intent: navegar, destinos: [zona_carga]}
+  - {texto: "anda tira pa la zona de descnaso", intent: navegar, destinos: [zona_descanso]}
+  - {texto: "porfa ve a la zona de almacenamiento evitando peatones", intent: navegar, destinos: [zona_carga], evitar: true}
+  - {texto: "hacia el pasillo principal con cuidado de no atropellar a las personas", intent: navegar, destinos: [pasillo_central], evitar: true}
+  # --- cancelar
+  - {texto: "para", intent: cancelar, destinos: []}
+  - {texto: "¡Detente!", intent: cancelar, destinos: []}
+  - {texto: "cancela la navegación", intent: cancelar, destinos: []}
+  - {texto: "stop", intent: cancelar, destinos: []}
+  - {texto: "no te muevas", intent: cancelar, destinos: []}
+  # --- "para" como preposición no debe cancelar
+  - {texto: "para ir a la zona de carga gira a la derecha", intent: navegar, destinos: [zona_carga]}
+  # --- listar / estado
+  - {texto: "¿qué lugares conoces?", intent: listar, destinos: []}
+  - {texto: "a dónde puedes ir", intent: listar, destinos: []}
+  - {texto: "¿dónde estás?", intent: estado, destinos: []}
+  # --- ambiguos / desconocidos (no debe mandar al robot a ningún sitio)
+  - {texto: "ve al pasillo", intent: desconocido, destinos: []}
+  - {texto: "ve a la cocina", intent: desconocido, destinos: []}
+  - {texto: "hola robot", intent: desconocido, destinos: []}
+  - {texto: "ve a la zona de carga y vuelve", intent: navegar, destinos: [zona_carga, inicio]}
+  - {texto: "vuelve a la zona de carga", intent: navegar, destinos: [zona_carga]}
+  - {texto: "lugares", intent: listar, destinos: []}
+  - {texto: "destinos", intent: listar, destinos: []}
+  - {texto: "¿qué puedes hacer?", intent: listar, destinos: []}
+  # --- cargar (acoplarse a la base)
+  - {texto: "vuelve a la base y cárgate", intent: navegar, destinos: [inicio], cargar: true}
+  - {texto: "ve a la zona de carga y luego ponte a cargar", intent: navegar, destinos: [zona_carga, inicio], cargar: true}
+  - {texto: "tengo poca batería", intent: navegar, destinos: [inicio], cargar: true}
+  - {texto: "acóplate a la base", intent: navegar, destinos: [inicio], cargar: true}
+  # --- paráfrasis: el lugar se describe con otras palabras (aquí aporta el LLM)
+  - {texto: "ve al sitio donde los operarios se toman el café", intent: navegar, destinos: [zona_descanso], parafrasis: true}
+  - {texto: "llévame donde se descarga la mercancía", intent: navegar, destinos: [zona_carga], parafrasis: true}
+  - {texto: "acércate al extremo norte del almacén, más allá de la estantería grande", intent: navegar, destinos: [zona_norte], parafrasis: true}
+  - {texto: "ve junto a la pared oeste, en la parte sur", intent: navegar, destinos: [pasillo_oeste], parafrasis: true}
+  - {texto: "métete entre las dos estanterías horizontales", intent: navegar, destinos: [pasillo_izquierdo], parafrasis: true}
+  - {texto: "ve al pasillo largo entre las estanterías grandes de abajo", intent: navegar, destinos: [pasillo_central], parafrasis: true}
+  - {texto: "necesito que recargues la batería", intent: navegar, destinos: [inicio], cargar: true}
+  - {texto: "ve a la zona", intent: desconocido, destinos: []}
+  # --- lugares que no existen (no debe cambiarlos por el más parecido)
+  - {texto: "ve al aparcamiento", intent: desconocido, destinos: []}
+  - {texto: "llévame a la oficina de recursos humanos", intent: desconocido, destinos: []}

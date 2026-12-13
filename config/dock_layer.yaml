@@ -1,0 +1,24 @@
+# Capa con la base de carga del Create 3 (la publica dock_obstacle_node en
+# /dock/cloud). El LiDAR pasa por encima de la base, así que esta capa solo
+# marca y nunca limpia. La inflación de los costmaps la rodea con margen.
+layer_name: dock_layer
+
+local_layer: &dock
+  plugin: "nav2_costmap_2d::ObstacleLayer"
+  enabled: true
+  footprint_clearing_enabled: false
+  combination_method: 1
+  observation_sources: "dock"
+  dock:
+    topic: /dock/cloud
+    data_type: "PointCloud2"
+    marking: true
+    clearing: false
+    min_obstacle_height: 0.0
+    max_obstacle_height: 1.0
+    obstacle_min_range: 0.0
+    obstacle_max_range: 1000.0   # la nube va en frame map: el "sensor" es el origen del mapa
+    observation_persistence: 0.0
+    expected_update_rate: 0.0
+
+global_layer: *dock

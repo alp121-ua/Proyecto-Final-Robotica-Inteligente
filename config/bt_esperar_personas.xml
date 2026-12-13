@@ -1,0 +1,44 @@
+<!--
+  Árbol de comportamiento de NavigateToPose para un almacén con personas.
+
+  Igual que el de Nav2 por defecto (navigate_to_pose_w_replanning_and_recovery):
+  replanifica a 1 Hz, así que si hay hueco rodea a las personas con la capa
+  people_layer del costmap.
+
+  Cambia la recuperación: el de Nav2 gira 90º (Spin) y retrocede (BackUp), que
+  con gente alrededor es justo lo que no se quiere. Aquí, si no hay camino
+  (pasillo tapado) o el controlador no avanza (persona delante, collision
+  monitor parado), el robot se queda quieto 3 s y vuelve a intentarlo, hasta
+  30 veces (~2 min). En cuanto se libera el paso, sigue.
+
+  No se limpia el costmap global en la recuperación: borraría también las
+  personas y los obstáculos detectados (muro del escenario 2) y el planificador
+  volvería a meter al robot en el mismo sitio.
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="30" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+        <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+        <RateController hz="1.0">
+          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+            <Wait wait_duration="1.0" name="EsperarCamino"/>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+          <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+        </RecoveryNode>
+      </PipelineSequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <Sequence name="EsperarAQueSeLibere">
+          <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+          <Wait wait_duration="3.0" name="EsperarPaso"/>
+        </Sequence>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>
