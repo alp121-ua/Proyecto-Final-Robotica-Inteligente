@@ -107,7 +107,7 @@ class ExperimentRunner(Node):
         self.declare_parameter('repeticiones', -1)          # -1 = lo del YAML
         self.declare_parameter('output_dir', os.path.expanduser('~/ros2_ws/metricas'))
         # Segundos (reales) que se espera a que Nav2, AMCL y YOLO estén listos:
-        # así se puede lanzar justo después de la terminal 1.
+        # (así se puede lanzar justo después de la terminal 1)
         self.declare_parameter('espera_nav2', 180.0)
         with open(self.get_parameter('config').value) as f:
             self.cfg = yaml.safe_load(f)
@@ -157,7 +157,8 @@ class ExperimentRunner(Node):
         self.csv_path = os.path.join(out, f'experimento_{stamp}.csv')
         self.md_path = os.path.join(out, f'experimento_{stamp}.md')
 
-    # ------------------------------------------------------------ medidas
+    # ------------------------------------------------------------ 
+    # medidas
     def _on_odom(self, msg):
         t = msg.twist.twist.linear
         self.robot_speed = math.hypot(t.x, t.y)
@@ -205,7 +206,8 @@ class ExperimentRunner(Node):
             self.m['esperas'] = max(self.m['esperas'], fb.number_of_recoveries)
         self.robot_xy = xy
 
-    # -------------------------------------------------------- utilidades
+    # -------------------------------------------------------- 
+    # utilidades
     def wait(self, fut, timeout, sim_time=False, stop=None):
         """Espera un future. timeout en s reales, o simulados si sim_time.
 
@@ -269,7 +271,8 @@ class ExperimentRunner(Node):
         return {GoalStatus.STATUS_SUCCEEDED: 'conseguida', GoalStatus.STATUS_ABORTED: 'abortada',
                 GoalStatus.STATUS_CANCELED: 'cancelada'}.get(r_fut.result().status, 'otro')
 
-    # ------------------------------------------- posición real y recolocación
+    # ------------------------------------------- 
+    # posición real y recolocación
     def spin_for(self, seconds):
         t0 = time.monotonic()
         while rclpy.ok() and time.monotonic() - t0 < seconds:
@@ -356,7 +359,8 @@ class ExperimentRunner(Node):
             self.get_logger().error('   Gazebo no ha recolocado el robot')
         return info
 
-    # ------------------------------------------------------------ experimento
+    # ------------------------------------------------------------ 
+    # experimento
     def run(self):
         try:
             self._run()

@@ -19,8 +19,8 @@ MAPA = os.path.join(ROOT, 'maps', 'mapa_laboratorio')
 MARGEN = 0.6            # m libres alrededor de la ruta (cuerpo + holgura)
 SKIN = 'https://fuel.gazebosim.org/1.0/Mingfei/models/actor/tip/files/meshes/walk.dae'
 
-# Operarios: van más despacio que una persona con prisa (0.45 m/s; el robot va
-# a 0.26 m/s como máximo) y se paran PAUSA s en cada extremo, como si cogieran
+# Operarios: van más despacio que una persona "con prisa" (0.45 m/s; el robot va
+# a 0.26 m/s como máximo) y se paran PAUSA segundos en cada extremo, como si cogieran
 # material. Casi todos CRUZAN los pasillos de lado a lado, para que el robot
 # los vea venir de frente o de lado: en Gazebo los actores no esquivan al
 # robot, y uno que le alcanzara por detrás (donde no mira la cámara) lo
@@ -29,7 +29,7 @@ VELOCIDAD = 0.45
 PAUSA = 4.0
 
 # nombre: (velocidad m/s, retardo inicial s, [(x, y), ...]).
-# Cada peatón recorre la ruta de ida y vuelta (ping-pong) en bucle.
+# Cada peatón recorre la ruta de ida y vuelta en bucle.
 # Las rutas cruzan los caminos hacia los destinos del semantic_map, pero
 # pasan a más de 1 m de cada destino para no ocuparlo.
 RUTAS = {

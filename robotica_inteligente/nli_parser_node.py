@@ -132,7 +132,8 @@ class NliParserNode(Node):
         if g('interactive'):
             threading.Thread(target=self._stdin_loop, daemon=True).start()
 
-    # ------------------------------------------------------------------ LLM
+    # ------------------------------------------------------------------ 
+    # LLM
     def _init_llm(self):
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         llm = LlmParser(self.locations, g('llm_url'), g('llm_model'), float(g('llm_timeout')))
@@ -154,7 +155,8 @@ class NliParserNode(Node):
         else:
             self._say('LLM: el modelo no responde; uso reglas.')
 
-    # -------------------------------------------------------------- entradas
+    # -------------------------------------------------------------- 
+    # entradas
     def _stdin_loop(self):
         print('\nEscribe una orden (ej. "ve a la zona de carga y luego vuelve a cargar").'
               ' "lugares" lista destinos, "para" cancela, Ctrl+C sale.\n', flush=True)
@@ -186,7 +188,8 @@ class NliParserNode(Node):
             text, res = self.result_q.get()
             self.execute(text, res)
 
-    # ---------------------------------------------------------------- lógica
+    # ---------------------------------------------------------------- 
+    # lógica
     def execute(self, text, res):
         self._emit('orden', texto=text, **res.to_dict())
         if res.intent == CANCEL:
@@ -326,7 +329,8 @@ class NliParserNode(Node):
         if not then_next:
             self._say('Parando.')
 
-    # ------------------------------------------------- base de carga (Create 3)
+    # ------------------------------------------------- 
+    # base de carga (Create 3)
     def _on_dock_status(self, msg):
         self.is_docked = msg.is_docked
 
@@ -382,7 +386,8 @@ class NliParserNode(Node):
             return
         handle.get_result_async().add_done_callback(lambda r: done_cb(r.result().status))
 
-    # ---------------------------------------------------- seguridad personas
+    # ---------------------------------------------------- 
+    # seguridad personas
     def _on_collision_state(self, msg):
         if self.current is None:
             return
@@ -423,7 +428,8 @@ class NliParserNode(Node):
                 'ros2 launch robotica_inteligente dynamic_perception.launch.py',
                 throttle_duration_sec=30.0)
 
-    # --------------------------------------------------------------- RViz
+    # --------------------------------------------------------------- 
+    # RViz
     def _publish_places(self):
         arr = MarkerArray()
         header = Header(frame_id=self.frame)
@@ -486,7 +492,8 @@ class NliParserNode(Node):
             arr.markers.append(ring)
         self.plan_pub.publish(arr)
 
-    # --------------------------------------------------------------- salida
+    # --------------------------------------------------------------- 
+    # salida
     def _say(self, txt):
         self.get_logger().info(txt)
 

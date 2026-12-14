@@ -137,7 +137,8 @@ class DynamicObstacleNode(Node):
         self._stats = {'n': 0, 'infer': 0.0, 'total': 0.0, 'people': 0, 't0': time.monotonic()}
         self.create_timer(5.0, self._log_stats)
 
-    # ------------------------------------------------------------ callbacks
+    # ------------------------------------------------------------ 
+    # callbacks
     def _on_info(self, msg):
         if self.K is None:
             self.get_logger().info(f'CameraInfo recibido ({msg.width}x{msg.height})')
@@ -186,7 +187,8 @@ class DynamicObstacleNode(Node):
         s['total'] += (time.perf_counter() - t_start) * 1000.0
         s['people'] += len(detections)
 
-    # ------------------------------------------------------------- salidas
+    # ------------------------------------------------------------- 
+    # salidas
     def _publish(self, detections, stamp):
         """Nube para Nav2 (personas + por dónde van a pasar), poses y marcadores."""
         header_cam = Header(stamp=stamp, frame_id=self.camera_frame)

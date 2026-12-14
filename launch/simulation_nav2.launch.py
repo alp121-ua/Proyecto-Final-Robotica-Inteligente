@@ -7,7 +7,7 @@ Uso:
   ros2 launch robotica_inteligente simulation_nav2.launch.py escenario:=warehouse    # mundo original TB4
   ros2 launch robotica_inteligente simulation_nav2.launch.py people_layer:=false     # Nav2 sin capa de personas
 
-Por qué no se usa turtlebot4_gz.launch.py directamente: su sim.launch.py
+Por qué no se usa turtlebot4_gz.launch.py directamente: sim.launch.py
 sobrescribe GZ_SIM_RESOURCE_PATH con sus propias carpetas, así que Gazebo no
 encuentra nuestros .sdf. Aquí se replica ese launch añadiendo worlds/ al path
 y se reutiliza turtlebot4_spawn.launch.py tal cual (robot, dock, puentes).
@@ -25,9 +25,9 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-# Si el paquete Python no está en el PYTHONPATH de esta terminal (p. ej. no se
+# Si el paquete Python no está en el PYTHONPATH de esta terminal (por ejemplo: no se
 # ha hecho `source install/setup.bash` tras compilar), se busca junto al launch:
-# con --symlink-install este fichero es un enlace a src/.../launch/.
+# con --symlink-install, este fichero es un enlace a src/.../launch/.
 try:
     import robotica_inteligente  # noqa: F401
 except ImportError:
@@ -105,8 +105,10 @@ def launch_setup(context):
         # Gazebo Harmonic con nuestro mundo. Servidor (simulación, sensores) y
         # ventana gráfica van en procesos SEPARADOS: si la ventana se cuelga
         # (segfault en gz-gui MinimalScene en sesiones largas), la simulación
-        # y Nav2 siguen. --render-engine explícito: con "ogre" (Ogre 1) Gazebo
+        # y Nav2 siguen. 
+        #--render-engine explícito: con "ogre" (Ogre 1) Gazebo
         # hace segfault con los peatones animados.
+
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(pkg_ros_gz_sim, 'launch', 'gz_sim.launch.py')),

@@ -2,14 +2,14 @@
 """Marca la base de carga del Create 3 como obstáculo en los costmaps de Nav2.
 
 La base mide 10 cm de alto y el LiDAR del TurtleBot 4 va más arriba, así que
-el láser pasa por encima: ni está en el mapa ni la ve ningún sensor, y Nav2
-choca con ella al volver al inicio. Su posición sí se conoce: el launch del
+el láser pasa por encima (ni está en el mapa ni la ve ningún sensor, y Nav2
+choca con ella al volver al inicio). Su posición sí se conoce: el launch del
 TB4 la coloca a 0.157 m delante del robot, girada 180º. Su caja de colisión
 (standard_dock.urdf.xacro) es de 0.04 x 0.13 m, desplazada 0.045 m hacia
 atrás en el frame de la base.
 
 Este nodo publica en /dock/cloud (frame map) una nube que rellena esa zona,
-con algo de margen. La capa `dock_layer` de los costmaps la marca y nunca la
+con algo de margen. La capa dock_layer de los costmaps la marca y nunca la
 limpia (clearing: false), y la inflación hace el resto.
 """
 import rclpy

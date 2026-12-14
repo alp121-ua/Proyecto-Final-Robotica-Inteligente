@@ -77,7 +77,8 @@ class MetricsNode(Node):
         self.rows = []
         self.get_logger().info(f'Guardando métricas en {self.csv_path}')
 
-    # --------------------------------------------------------- entradas
+    # --------------------------------------------------------- 
+    # entradas
     def _on_nli(self, msg):
         try:
             ev = json.loads(msg.data)
@@ -144,7 +145,8 @@ class MetricsNode(Node):
             for m in self.active.values():
                 m['_bumping'] = False
 
-    # ---------------------------------------------------------- salida
+    # ---------------------------------------------------------- 
+    # salida
     def _close(self, gid, result):
         m = self.active.pop(gid)
         self.finished.add(gid)
